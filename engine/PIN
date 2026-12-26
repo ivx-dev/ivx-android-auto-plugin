@@ -1,0 +1,4 @@
+# The engine: OpenAutoCore, GPL-3.0 (IVX-PRJ-001 §2; read whole on 27 December 2026, s-027037fe WP01).
+repository https://github.com/buzzcola3/OpenAutoCore.git
+commit 50e89c4085f6628c01fd6ef80aedcc28f3101d09
+bazel 8.5.1
