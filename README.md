@@ -17,9 +17,9 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | Folder | What | Licence |
 |---|---|---|
 | `engine/` | OpenAutoCore at `engine/PIN` (50e89c4), the credential cut, our patches in `patches/` | GPL-3.0 |
-| `adapter/` | (next) the plugin's process that reads the engine's shared memory and serves frames and events to the view over our own socket | GPL-3.0 |
+| `bridge/` | (next) `ivx-prj-bridge` (IVX-PRJ-001 §3): the transport's frontend side, decode, frames to the view over the frame socket, sound to PipeWire per role | GPL-3.0 |
 | `standin/` | a stand-in engine (`standin/README.md`): our own clips and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
-| `system/` | (next) the presenter, a Theia node: the session's states, leases and ducking through the audio service, one guidance, one call, driving | GPL-3.0 |
+| `system/` | `ivx-prj-manager`, a Theia node: `system/android_auto/package.art` (plugin 29) is its model; the session's states, leases through the audio service, one guidance, one call, driving | Apache-2.0 |
 | `view/` | (next) the card, SIMPLE and FULL at 455, 910 and 1280, the picture as a texture, touch transformed | Apache-2.0 |
 
 ## The engine's patches (WP01's list, in order)
@@ -35,7 +35,7 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | 0007 | IVX's own identity in service discovery; driver side from IVX_AA_DRIVER_POSITION (default LEFT); its files under IVX_AA_STATE_DIR | done: built |
 | 0008 | Bazel 9.1.0 (protobuf 33.4, rules_cc 0.2.17, rules_foreign_cc 0.15.1, capnp-cpp 1.5.0, boost 1.89, googletest 1.17.0.bcr.2, hermetic_cc_toolchain 4.3.0, the rest) | done: amd64 and arm64 built on 9.1.0 |
 
-    engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 8.5.1 until 0008
+    engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 9.1.0, as every IVX repository
     engine/check-no-credential.sh /tmp/engine /tmp/engine/bazel-bin/openautocore
 
 *Android Auto is a trademark of Google LLC. This plugin is not certified by Google.*
