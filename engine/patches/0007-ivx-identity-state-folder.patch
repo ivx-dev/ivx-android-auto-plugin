@@ -1,0 +1,218 @@
+IVX engine patch 0007: IVX's own identity, and the engine's files in the plugin's state folder (WP01's list item 7).
+The service discovery reply names IVX's head unit (display name, make, model, head unit make and model: IVX), whatever the
+configuration says: no car maker's name. The driver's side is the car's setting IVX_AA_DRIVER_POSITION (LEFT, RIGHT, CENTER),
+else the configuration's, else LEFT (upstream's default was RIGHT). openauto.ini, openauto_wifi_recent.ini and
+openauto-logs.ini are kept under IVX_AA_STATE_DIR when it is given.
+
+diff --git a/configuration/ServiceDiscoveryResponse.default.json b/configuration/ServiceDiscoveryResponse.default.json
+index 4cdc051..9f1fd28 100644
+--- a/configuration/ServiceDiscoveryResponse.default.json
++++ b/configuration/ServiceDiscoveryResponse.default.json
+@@ -118,9 +118,9 @@
+       }
+     }
+   ],
+-  "driver_position": "DRIVER_POSITION_RIGHT",
++  "driver_position": "DRIVER_POSITION_LEFT",
+   "can_play_native_media_during_vr": false,
+-  "display_name": "OpenAutoCore",
++  "display_name": "IVX",
+   "probe_for_support": false,
+   "connection_configuration": {
+     "ping_configuration": {
+@@ -131,12 +131,12 @@
+     }
+   },
+   "headunit_info": {
+-    "make": "blank",
+-    "model": "blank",
+-    "year": "blank",
+-    "vehicle_id": "blank",
+-    "head_unit_make": "blank",
+-    "head_unit_model": "blank",
++    "make": "IVX",
++    "model": "IVX",
++    "year": "2026",
++    "vehicle_id": "ivx",
++    "head_unit_make": "IVX",
++    "head_unit_model": "IVX",
+     "head_unit_software_build": "1",
+     "head_unit_software_version": "1.0"
+   }
+diff --git a/configuration/ServiceDiscoveryResponse.textproto b/configuration/ServiceDiscoveryResponse.textproto
+index d359d5f..c023b74 100644
+--- a/configuration/ServiceDiscoveryResponse.textproto
++++ b/configuration/ServiceDiscoveryResponse.textproto
+@@ -89,9 +89,9 @@ channels {
+       available_while_in_call: true
+     }
+   }
+-  driver_position: DRIVER_POSITION_RIGHT
++  driver_position: DRIVER_POSITION_LEFT
+   can_play_native_media_during_vr: false
+-  display_name: "OpenAutoCore"
++  display_name: "IVX"
+   probe_for_support: false
+   connection_configuration {
+     ping_configuration {
+@@ -102,12 +102,12 @@ channels {
+     }
+   }
+   headunit_info {
+-    make: "blank"
+-    model: "blank"
+-    year: "blank"
+-    vehicle_id: "blank"
+-    head_unit_make: "blank"
+-    head_unit_model: "blank"
++    make: "IVX"
++    model: "IVX"
++    year: "2026"
++    vehicle_id: "ivx"
++    head_unit_make: "IVX"
++    head_unit_model: "IVX"
+     head_unit_software_build: "1"
+     head_unit_software_version: "1.0"
+   }
+\ No newline at end of file
+diff --git a/include/Common/StatePath.hpp b/include/Common/StatePath.hpp
+new file mode 100644
+index 0000000..ded2704
+--- /dev/null
++++ b/include/Common/StatePath.hpp
+@@ -0,0 +1,16 @@
++// IVX (engine patch 0007): the engine's own files (openauto.ini, openauto_wifi_recent.ini, openauto-logs.ini) are kept in the
++// folder IVX_AA_STATE_DIR names, the plugin's state folder; without it, in the working directory as upstream does.
++#pragma once
++
++#include <cstdlib>
++#include <string>
++
++namespace ivx {
++inline std::string statePath(const std::string& name) {
++    const char* dir = std::getenv("IVX_AA_STATE_DIR");
++    if (dir == nullptr || *dir == '\0') return name;
++    std::string path(dir);
++    if (path.back() != '/') path += '/';
++    return path + name;
++}
++} // namespace ivx
+diff --git a/src/Configuration/Configuration.cpp b/src/Configuration/Configuration.cpp
+index 15790ff..c08b61a 100644
+--- a/src/Configuration/Configuration.cpp
++++ b/src/Configuration/Configuration.cpp
+@@ -18,6 +18,7 @@
+ */
+ 
+ #include <Configuration/Configuration.hpp>
++#include <Common/StatePath.hpp>
+ #include <Common/Log.hpp>
+ #include <algorithm>
+ 
+@@ -86,7 +87,7 @@ void Configuration::load()
+ 
+     try
+     {
+-        boost::property_tree::ini_parser::read_ini(cConfigFileName, iniConfig);
++        boost::property_tree::ini_parser::read_ini(ivx::statePath(cConfigFileName), iniConfig);
+ 
+         oldGUI_ = iniConfig.get<bool>(cGeneralOldGUIKey, false);
+         hideMenuToggle_ = iniConfig.get<bool>(cGeneralHideMenuToggleKey, false);
+@@ -203,7 +204,7 @@ void Configuration::save()
+     iniConfig.put<bool>(cAudioChannelTelephonyEnabled, _audioChannelEnabledTelephony);
+ 
+   iniConfig.put<uint32_t>(cAudioOutputBackendType, static_cast<uint32_t>(audioOutputBackendType_));
+-    boost::property_tree::ini_parser::write_ini(cConfigFileName, iniConfig);
++    boost::property_tree::ini_parser::write_ini(ivx::statePath(cConfigFileName), iniConfig);
+ }
+ 
+ bool Configuration::hasTouchScreen() const
+diff --git a/src/Configuration/RecentAddressesList.cpp b/src/Configuration/RecentAddressesList.cpp
+index a19f3b1..2ef0564 100644
+--- a/src/Configuration/RecentAddressesList.cpp
++++ b/src/Configuration/RecentAddressesList.cpp
+@@ -20,6 +20,7 @@
+ #include <boost/property_tree/ini_parser.hpp>
+ #include <Common/Log.hpp>
+ #include <Configuration/RecentAddressesList.hpp>
++#include <Common/StatePath.hpp>
+ 
+ namespace f1x
+ {
+@@ -72,7 +73,7 @@ void RecentAddressesList::load()
+ 
+     try
+     {
+-        boost::property_tree::ini_parser::read_ini(cConfigFileName, iniConfig);
++        boost::property_tree::ini_parser::read_ini(ivx::statePath(cConfigFileName), iniConfig);
+ 
+         const auto listSize = std::min(maxListSize_, iniConfig.get<size_t>(cRecentEntiresCount, 0));
+ 
+@@ -108,7 +109,7 @@ void RecentAddressesList::save()
+         iniConfig.put<RecentAddresses::value_type>(key, list_.at(i));
+     }
+ 
+-    boost::property_tree::ini_parser::write_ini(cConfigFileName, iniConfig);
++    boost::property_tree::ini_parser::write_ini(ivx::statePath(cConfigFileName), iniConfig);
+ }
+ 
+ }
+diff --git a/src/Configuration/ServiceConfig.cpp b/src/Configuration/ServiceConfig.cpp
+index c4cd247..bf769e2 100644
+--- a/src/Configuration/ServiceConfig.cpp
++++ b/src/Configuration/ServiceConfig.cpp
+@@ -15,6 +15,7 @@
+ // You should have received a copy of the GNU General Public License
+ // along with OpenAutoCore. If not, see <http://www.gnu.org/licenses/>.
+ 
++#include <cstdlib>
+ #include <Configuration/ServiceConfig.hpp>
+ #include <Common/Log.hpp>
+ 
+@@ -340,6 +341,25 @@ SDR ServiceConfig::toProto() const {
+     if (!err.empty())
+         OPENAUTO_LOG(error) << "[ServiceConfig] toProto failed (should not "
+                                "happen after validation): " << err;
++    // IVX (engine patch 0007): the phone is told it speaks with IVX's own head unit, whatever the configuration says: no car
++    // maker's name. The driver's side is the car's setting (IVX_AA_DRIVER_POSITION: LEFT, RIGHT or CENTER), else the
++    // configuration's, else LEFT.
++    proto.set_display_name("IVX");
++    auto* hu = proto.mutable_headunit_info();
++    hu->set_make("IVX");
++    hu->set_model("IVX");
++    hu->set_head_unit_make("IVX");
++    hu->set_head_unit_model("IVX");
++    using DP = aap_protobuf::service::control::message::DriverPosition;
++    if (const char* side = std::getenv("IVX_AA_DRIVER_POSITION"); side && *side) {
++        DP dp;
++        if (aap_protobuf::service::control::message::DriverPosition_Parse(std::string("DRIVER_POSITION_") + side, &dp))
++            proto.set_driver_position(dp);
++        else
++            OPENAUTO_LOG(error) << "[ServiceConfig] IVX_AA_DRIVER_POSITION is not LEFT, RIGHT or CENTER";
++    } else if (!proto.has_driver_position()) {
++        proto.set_driver_position(DP::DRIVER_POSITION_LEFT);
++    }
+     return proto;
+ }
+ 
+diff --git a/src/main.cpp b/src/main.cpp
+index a5732f4..60d95ed 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -33,6 +33,7 @@
+ 
+ #include <Common/SSLWrapper.hpp>
+ #include <cstdlib>
++#include <Common/StatePath.hpp>
+ #include <Common/Cryptor.hpp>
+ #include <Common/ICryptor.hpp>
+ #include <FrameRouter/FrameRouter.hpp>
+@@ -161,7 +162,7 @@ void handleShutdown(int) {
+ }
+ 
+ void configureLogging() {
+-    const std::string logIni = "openauto-logs.ini";
++    const std::string logIni = ivx::statePath("openauto-logs.ini");
+     std::ifstream logSettings(logIni);
+     if (logSettings.good()) {
+         try {

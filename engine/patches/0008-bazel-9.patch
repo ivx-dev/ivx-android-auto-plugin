@@ -1,0 +1,91 @@
+IVX engine patch 0008: Bazel 9.1.0, the Bazel of the rest of IVX (WP01's list item 8).
+Bazel 9 has no native proto or cc rules: protobuf 33.4 with its loads; rules_cc 0.2.17, rules_foreign_cc 0.15.1 (its archive
+override gone), and the modules whose BUILD files used native rules to versions that load them: nlohmann_json 3.12.0.bcr.1,
+capnp-cpp 1.5.0, boost 1.89.0.bcr.2 (asio and interprocess named here at the same version), libusb 1.0.30, googletest
+1.17.0.bcr.2, bazel_skylib 1.8.2, rules_python 1.7.0, hermetic_cc_toolchain 4.3.0, platforms 1.0.0. MODULE.bazel.lock is
+left to Bazel (it updates it).
+
+diff --git a/.bazelversion b/.bazelversion
+index f9c71a5..47da986 100644
+--- a/.bazelversion
++++ b/.bazelversion
+@@ -1 +1 @@
+-8.5.1
++9.1.0
+diff --git a/BUILD.bazel b/BUILD.bazel
+index f300ef2..24c5f66 100644
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -1,4 +1,6 @@
+ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
++load("@protobuf//bazel:proto_library.bzl", "proto_library")
++load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+ 
+ exports_files([
+     "configuration/ServiceDiscoveryResponse.default.json",
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 0bb2a3e..92933fa 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -3,33 +3,35 @@ module(
+     version = "0.0.0",
+ )
+ 
+-bazel_dep(name = "bazel_skylib", version = "1.5.0")
+-bazel_dep(name = "rules_cc", version = "0.2.4")
+-bazel_dep(name = "rules_python", version = "0.39.0")
+-bazel_dep(name = "nlohmann_json", version = "3.11.3")
+-bazel_dep(name = "libusb", version = "1.0.28")
++bazel_dep(name = "bazel_skylib", version = "1.8.2")
++bazel_dep(name = "rules_cc", version = "0.2.17")
++bazel_dep(name = "protobuf", version = "33.4")
++# boost.asio and boost.interprocess come with the transport; at the version of the other boost libraries here.
++bazel_dep(name = "boost.asio", version = "1.89.0.bcr.2")
++bazel_dep(name = "boost.interprocess", version = "1.89.0.bcr.2")
++bazel_dep(name = "rules_python", version = "1.7.0")
++bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.1")
++bazel_dep(name = "libusb", version = "1.0.30")
+ bazel_dep(name = "openssl", version = "3.5.4.bcr.0")
+-bazel_dep(name = "boost.endian", version = "1.87.0")
+-bazel_dep(name = "boost.filesystem", version = "1.87.0")
+-bazel_dep(name = "boost.log", version = "1.87.0")
+-bazel_dep(name = "boost.circular_buffer", version = "1.87.0")
+-bazel_dep(name = "googletest", version = "1.15.2")
++bazel_dep(name = "boost.endian", version = "1.89.0.bcr.2")
++bazel_dep(name = "boost.filesystem", version = "1.89.0.bcr.2")
++bazel_dep(name = "boost.log", version = "1.89.0.bcr.2")
++bazel_dep(name = "boost.circular_buffer", version = "1.89.0.bcr.2")
++bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+ 
+-# rules_foreign_cc 0.10.1 is known-good with this codebase; pin via override to
+-# ensure consistent checksum under Bzlmod.
+-bazel_dep(name = "rules_foreign_cc", version = "0.10.1")
++bazel_dep(name = "rules_foreign_cc", version = "0.15.1")
+ 
+ # Hermetic C++ toolchain (dev-only for this repo; not required by consumers).
+-bazel_dep(name = "hermetic_cc_toolchain", version = "4.0.0", dev_dependency = True)
++bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0", dev_dependency = True)
+ 
+ # OpenAutoTransport shared-memory transport for video/audio/data piping.
+ bazel_dep(name = "open_auto_transport", version = "0.0.28")
+ 
+ # Cap'n Proto runtime
+-bazel_dep(name = "capnp-cpp", version = "1.1.0")
++bazel_dep(name = "capnp-cpp", version = "1.5.0")
+ 
+ # Platforms repo for cross-compilation targets.
+-bazel_dep(name = "platforms", version = "0.0.11")
++bazel_dep(name = "platforms", version = "1.0.0")
+ 
+ toolchains = use_extension(
+     "@hermetic_cc_toolchain//toolchain:ext.bzl",
+@@ -57,9 +59,3 @@ git_override(
+     patch_strip = 1,
+ )
+ 
+-archive_override(
+-    module_name = "rules_foreign_cc",
+-    sha256 = "476303bd0f1b04cc311fc258f1708a5f6ef82d3091e53fd1977fa20383425a6a",
+-    strip_prefix = "rules_foreign_cc-0.10.1",
+-    urls = ["https://github.com/bazelbuild/rules_foreign_cc/archive/refs/tags/0.10.1.tar.gz"],
+-)

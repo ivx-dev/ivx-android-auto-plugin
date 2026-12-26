@@ -1,0 +1,88 @@
+IVX patch 0002 of OpenAutoTransport v0.0.28 (GPL-3.0, as the module): the shared memory's name from IVX_AA_TRANSPORT_NAME
+when given (default "openauto_core" as before), so the stand-in engine, a real engine and tests can each have their own.
+Applied by Bazel (git_override patches, -p1) after 0001.
+
+diff --git a/transport.cpp b/transport.cpp
+index 6e5391f..e18b7a8 100644
+--- a/transport.cpp
++++ b/transport.cpp
+@@ -16,6 +16,8 @@
+ *  along with OpenAutoCore. If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <cstdlib>
++#include <string>
+ #include "transport.hpp"
+ #include "shared_memory/duplex_shm_transport.hpp"  // concrete type + static methods
+ #include <capnp/message.h>    // MallocMessageBuilder
+@@ -36,11 +38,18 @@ Transport::~Transport() {
+   stop();
+ }
+ 
++// IVX (transport patch 0002): the shared memory's name from IVX_AA_TRANSPORT_NAME when it is given, so a stand-in engine, a
++// real one and tests do not meet by chance; else the name it always had.
++static std::string shmName(const char* fallback) {
++  const char* name = std::getenv("IVX_AA_TRANSPORT_NAME");
++  return (name != nullptr && *name != '\0') ? std::string(name) : std::string(fallback);
++}
++
+ bool Transport::startAsA(std::chrono::microseconds poll, bool clean) {
+   if (running_.load(std::memory_order_relaxed))
+     return side_ == Side::A;
+ 
+-  std::cout << "[Transport] startAsA: name=" << kName
++  std::cout << "[Transport] startAsA: name=" << shmName(kName)
+             << " slotSize=" << kSlotSize
+             << " slotCount=" << kSlotCount
+             << " poll(us)=" << poll.count()
+@@ -48,12 +57,12 @@ bool Transport::startAsA(std::chrono::microseconds poll, bool clean) {
+ 
+   try {
+     if (clean) {
+-      duplex_shm_transport::ShmFixedSlotDuplexTransport::remove(kName);
+-      std::cout << "[Transport] removed existing SHM (if any) for name=" << kName << "\n";
++      duplex_shm_transport::ShmFixedSlotDuplexTransport::remove(shmName(kName));
++      std::cout << "[Transport] removed existing SHM (if any) for name=" << shmName(kName) << "\n";
+     }
+     std::cout << "[Transport] creating SHM as Side A...\n";
+     shm_ = std::make_unique<duplex_shm_transport::ShmFixedSlotDuplexTransport>(
+-      kName,
++      shmName(kName),
+       kSlotSize,
+       kSlotCount,
+       [this](const uint8_t* data, uint64_t len) { this->handleIncomingSlot(data, len); },
+@@ -62,7 +71,7 @@ bool Transport::startAsA(std::chrono::microseconds poll, bool clean) {
+     );
+     running_.store(true, std::memory_order_relaxed);
+     side_ = Side::A;
+-    std::cout << "[Transport] Started as Side A name=" << kName
++    std::cout << "[Transport] Started as Side A name=" << shmName(kName)
+               << " slotSize=" << kSlotSize
+               << " slotCount=" << kSlotCount
+               << " poll(us)=" << poll.count() << "\n";
+@@ -79,14 +88,14 @@ bool Transport::startAsB(std::chrono::milliseconds wait, std::chrono::microsecon
+   if (running_.load(std::memory_order_relaxed))
+     return side_ == Side::B;
+ 
+-  std::cout << "[Transport] startAsB: name=" << kName
++  std::cout << "[Transport] startAsB: name=" << shmName(kName)
+             << " wait(ms)=" << wait.count()
+             << " poll(us)=" << poll.count() << "\n";
+ 
+   try {
+     std::cout << "[Transport] opening SHM as Side B (waiting up to " << wait.count() << " ms)...\n";
+     auto opened = duplex_shm_transport::ShmFixedSlotDuplexTransport::open(
+-        kName,
++        shmName(kName),
+         wait,
+         [this](const uint8_t* data, uint64_t len) { this->handleIncomingSlot(data, len); },
+         poll
+@@ -95,7 +104,7 @@ bool Transport::startAsB(std::chrono::milliseconds wait, std::chrono::microsecon
+         std::move(opened));
+     running_.store(true, std::memory_order_relaxed);
+     side_ = Side::B;
+-    std::cout << "[Transport] Started as Side B name=" << kName
++    std::cout << "[Transport] Started as Side B name=" << shmName(kName)
+               << " wait(ms)=" << wait.count()
+               << " poll(us)=" << poll.count() << "\n";
+     return true;

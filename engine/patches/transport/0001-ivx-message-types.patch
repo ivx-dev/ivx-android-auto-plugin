@@ -1,0 +1,27 @@
+IVX patch 0001 of OpenAutoTransport v0.0.28 (GPL-3.0, as the module): four message types for IVX and protocolVersion 2.
+Applied by Bazel (git_override patches, -p1) through engine patch 0003. Why: IVX-PRJ-001 WP01's list, items 2 to 4.
+
+diff --git a/wire.capnp b/wire.capnp
+index 4fb38de..6abca37 100644
+--- a/wire.capnp
++++ b/wire.capnp
+@@ -1,6 +1,7 @@
+ @0xb41c8c4c1b2a49c8;
+ 
+-const protocolVersion :UInt16 = 1;
++# 2: IVX's types 11 to 14 (ivx-android-auto-plugin engine/patches/transport/0001); their payloads are JSON, engine/EVENTS.md.
++const protocolVersion :UInt16 = 2;
+ 
+ enum MsgType {
+   video          @0;
+@@ -14,6 +15,10 @@ enum MsgType {
+   microphoneAudio @8;
+   configuration  @9;
+   log            @10;
++  telephonyAudio @11;   # IVX: the call's sound, no longer as systemAudio
++  focusRequest   @12;   # IVX: the phone asks for audio or nav focus; the frontend decides
++  focusReply     @13;   # IVX: the frontend's answer to a focusRequest
++  status         @14;   # IVX: navigation, media playback and phone status
+ }
+ 
+ struct Envelope {

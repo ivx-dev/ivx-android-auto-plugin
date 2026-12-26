@@ -1,0 +1,280 @@
+IVX engine patch 0002: focus is the frontend's to give (IVX-PRJ-001 §6.4 sound, §6.6 one guidance; WP01's list item 2).
+Upstream granted every audio focus and answered every nav focus PROJECTED by itself. Now each request goes out as a
+focusRequest (engine/EVENTS.md), the phone gets the frontend's focusReply, or after 500 ms LOSS (audio) / NATIVE (nav).
+Also hooks IVX's transport types in: MODULE.bazel applies engine/patches/transport/ (copied by prepare.sh).
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 05796b6..0bb2a3e 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -52,6 +52,9 @@ git_override(
+     module_name = "open_auto_transport",
+     remote = "https://github.com/buzzcola3/OpenAutoTransport.git",
+     tag = "v0.0.28",
++    # IVX: its message types 11 to 14 (engine/patches/transport, copied here by engine/prepare.sh).
++    patches = [
++        "//third_party:transport_patches/0001-ivx-message-types.patch",
++        "//third_party:transport_patches/0002-shm-name-from-env.patch",
++    ],
++    patch_strip = 1,
+ )
+ 
+ archive_override(
+diff --git a/include/Lite/ControlHandler.hpp b/include/Lite/ControlHandler.hpp
+index 1a8b647..9d0053c 100644
+--- a/include/Lite/ControlHandler.hpp
++++ b/include/Lite/ControlHandler.hpp
+@@ -18,10 +18,14 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <chrono>
+ #include <condition_variable>
+ #include <cstddef>
+ #include <cstdint>
+ #include <functional>
++#include <map>
++#include <memory>
++#include <string>
+ #include <mutex>
+ #include <thread>
+ #include <vector>
+@@ -31,6 +35,7 @@
+ #include <Common/Data.hpp>
+ 
+ namespace google::protobuf { class MessageLite; }
++namespace buzz { namespace autoapp { namespace Transport { class Transport; } } }
+ namespace aasdk::messenger { class ICryptor; }
+ namespace f1x::openauto::autoapp::configuration { class ServiceConfig; }
+ 
+@@ -44,7 +49,13 @@ using SendFn = std::function<void(messenger::ChannelId,
+ 
+ class ControlHandler {
+ public:
+-    explicit ControlHandler(SendFn sender);
++    // IVX (engine patch 0002): focus is the frontend's to give. A request goes out as a focusRequest; the phone is
++    // answered with the frontend's focusReply, or after kFocusWaitMs with LOSS (audio) or NATIVE (navigation).
++    ControlHandler(SendFn sender, std::shared_ptr<buzz::autoapp::Transport::Transport> transport);
++    ~ControlHandler();
++
++    /// The frontend's answer to a focusRequest: JSON {"id": N, "state": AUDIO_FOCUS_STATE_*} or {"id": N, "focus": NAV_FOCUS_*}.
++    void onFocusReply(const void* data, size_t size);
+ 
+     /// Dispatch an inbound control-channel message.
+     void operator()(const InMessage& msg);
+@@ -85,6 +96,21 @@ private:
+ 
+     void triggerSessionEnd();
+ 
++    // ── Focus (IVX) ──
++    struct PendingFocus { bool nav; std::chrono::steady_clock::time_point until; };
++    void askFocus(bool nav, const std::string& request);
++    void answerAudioFocus(int state);
++    void answerNavFocus(int focus);
++    void focusTimerFunc();
++    std::shared_ptr<buzz::autoapp::Transport::Transport> transport_;
++    std::mutex focusMutex_;
++    std::condition_variable focusCv_;
++    std::map<uint64_t, PendingFocus> pendingFocus_;
++    uint64_t nextFocusId_ = 1;
++    bool focusStop_ = false;
++    std::thread focusTimer_;
++    static constexpr int64_t kFocusWaitMs = 500;
++
+     SendFn send_;
+ 
+     // Session state (valid between initSession / teardownSession)
+diff --git a/src/FrameRouter/FrameRouter.cpp b/src/FrameRouter/FrameRouter.cpp
+index 57ae359..b1f8ab3 100644
+--- a/src/FrameRouter/FrameRouter.cpp
++++ b/src/FrameRouter/FrameRouter.cpp
+@@ -43,7 +43,7 @@ FrameRouter::FrameRouter(DeviceConnection::Pointer connection,
+     , mediaBrowserHandler_(makeSendFn())
+     , mediaPlaybackStatusHandler_(makeSendFn())
+     , vendorExtensionHandler_(makeSendFn())
+-    , controlHandler_(makeSendFn())
++    , controlHandler_(makeSendFn(), transport)
+     , mediaSinkVideoHandler_(makeSendFn(), transport)
+     , mediaSinkAudioHandler_(makeSendFn(), transport)
+     , guidanceAudioHandler_(makeSendFn(), transport)
+diff --git a/src/Lite/ControlHandler.cpp b/src/Lite/ControlHandler.cpp
+index 40fd242..3fbfa3e 100644
+--- a/src/Lite/ControlHandler.cpp
++++ b/src/Lite/ControlHandler.cpp
+@@ -25,6 +25,9 @@
+ #include <boost/endian/conversion.hpp>
+ #include <chrono>
+ #include <cstring>
++#include <nlohmann/json.hpp>
++#include <open_auto_transport/transport.hpp>
++#include <open_auto_transport/wire.hpp>
+ #include <aap_protobuf/service/control/ControlMessageType.pb.h>
+ #include <aap_protobuf/service/control/message/AudioFocusRequest.pb.h>
+ #include <aap_protobuf/service/control/message/AudioFocusNotification.pb.h>
+@@ -46,8 +49,106 @@ namespace aasdk::lite {
+ 
+ using CMT = aap_protobuf::service::control::message::ControlMessageType;
+ 
+-ControlHandler::ControlHandler(SendFn sender)
+-    : send_(std::move(sender)) {}
++ControlHandler::ControlHandler(SendFn sender, std::shared_ptr<buzz::autoapp::Transport::Transport> transport)
++    : send_(std::move(sender)), transport_(std::move(transport)) {
++    focusTimer_ = std::thread(&ControlHandler::focusTimerFunc, this);
++}
++
++ControlHandler::~ControlHandler() {
++    {
++        std::lock_guard<std::mutex> lock(focusMutex_);
++        focusStop_ = true;
++    }
++    focusCv_.notify_all();
++    if (focusTimer_.joinable()) focusTimer_.join();
++}
++
++// IVX (engine patch 0002): the frontend gives focus, as the audio service and the one-guidance rule decide (IVX-PRJ-001 §6.4, §6.6).
++void ControlHandler::askFocus(bool nav, const std::string& request) {
++    uint64_t id;
++    {
++        std::lock_guard<std::mutex> lock(focusMutex_);
++        id = nextFocusId_++;
++        pendingFocus_[id] = {nav, std::chrono::steady_clock::now() + std::chrono::milliseconds(kFocusWaitMs)};
++    }
++    focusCv_.notify_all();
++    const std::string text = nlohmann::json{{"id", id}, {"kind", nav ? "nav" : "audio"}, {"request", request}}.dump();
++    if (transport_) transport_->send(buzz::wire::MsgType::FOCUS_REQUEST, 0, text.data(), text.size());
++}
++
++void ControlHandler::onFocusReply(const void* data, size_t size) {
++    nlohmann::json reply = nlohmann::json::parse(static_cast<const char*>(data), static_cast<const char*>(data) + size, nullptr, false);
++    if (reply.is_discarded() || !reply.contains("id") || !reply["id"].is_number_unsigned()) {
++        AASDK_LOG(error) << "[ControlHandler] focusReply: not {id, state|focus}";
++        return;
++    }
++    PendingFocus pending;
++    {
++        std::lock_guard<std::mutex> lock(focusMutex_);
++        auto it = pendingFocus_.find(reply["id"].get<uint64_t>());
++        if (it == pendingFocus_.end()) {
++            AASDK_LOG(info) << "[ControlHandler] focusReply for no waiting request (late or twice)";
++            return;
++        }
++        pending = it->second;
++        pendingFocus_.erase(it);
++    }
++    using AFS = aap_protobuf::service::control::message::AudioFocusStateType;
++    using NFT = aap_protobuf::service::control::message::NavFocusType;
++    if (pending.nav) {
++        NFT focus = NFT::NAV_FOCUS_NATIVE;
++        if (!reply.contains("focus") || !reply["focus"].is_string() ||
++            !aap_protobuf::service::control::message::NavFocusType_Parse(reply["focus"].get<std::string>(), &focus))
++            AASDK_LOG(error) << "[ControlHandler] focusReply: no NavFocusType; NATIVE";
++        answerNavFocus(focus);
++    } else {
++        AFS state = AFS::AUDIO_FOCUS_STATE_LOSS;
++        if (!reply.contains("state") || !reply["state"].is_string() ||
++            !aap_protobuf::service::control::message::AudioFocusStateType_Parse(reply["state"].get<std::string>(), &state))
++            AASDK_LOG(error) << "[ControlHandler] focusReply: no AudioFocusStateType; LOSS";
++        answerAudioFocus(state);
++    }
++}
++
++void ControlHandler::focusTimerFunc() {
++    std::unique_lock<std::mutex> lock(focusMutex_);
++    while (!focusStop_) {
++        if (pendingFocus_.empty()) {
++            focusCv_.wait(lock);
++            continue;
++        }
++        auto first = pendingFocus_.begin();
++        for (auto it = pendingFocus_.begin(); it != pendingFocus_.end(); ++it)
++            if (it->second.until < first->second.until) first = it;
++        if (focusCv_.wait_until(lock, first->second.until) != std::cv_status::timeout) continue;
++        const auto now = std::chrono::steady_clock::now();
++        std::vector<bool> lapsed;
++        for (auto it = pendingFocus_.begin(); it != pendingFocus_.end();) {
++            if (it->second.until <= now) { lapsed.push_back(it->second.nav); it = pendingFocus_.erase(it); }
++            else ++it;
++        }
++        lock.unlock();
++        for (bool nav : lapsed) {
++            AASDK_LOG(info) << "[ControlHandler] nobody answered a " << (nav ? "nav" : "audio") << " focus request in "
++                            << kFocusWaitMs << " ms";
++            if (nav) answerNavFocus(aap_protobuf::service::control::message::NavFocusType::NAV_FOCUS_NATIVE);
++            else answerAudioFocus(aap_protobuf::service::control::message::AudioFocusStateType::AUDIO_FOCUS_STATE_LOSS);
++        }
++        lock.lock();
++    }
++}
++
++void ControlHandler::answerAudioFocus(int state) {
++    aap_protobuf::service::control::message::AudioFocusNotification resp;
++    resp.set_focus_state(static_cast<aap_protobuf::service::control::message::AudioFocusStateType>(state));
++    sendProto(CMT::MESSAGE_AUDIO_FOCUS_NOTIFICATION, messenger::EncryptionType::ENCRYPTED, resp);
++}
++
++void ControlHandler::answerNavFocus(int focus) {
++    aap_protobuf::service::control::message::NavFocusNotification resp;
++    resp.set_focus_type(static_cast<aap_protobuf::service::control::message::NavFocusType>(focus));
++    sendProto(CMT::MESSAGE_NAV_FOCUS_NOTIFICATION, messenger::EncryptionType::ENCRYPTED, resp);
++}
+ 
+ void ControlHandler::operator()(const InMessage& msg) {
+     if (msg.payload.size() < 2) {
+@@ -209,21 +310,9 @@ void ControlHandler::handleAudioFocus(const uint8_t* data, size_t size) {
+         AASDK_LOG(error) << "[ControlHandler] Failed to parse AudioFocusRequest";
+         return;
+     }
+-
+     AASDK_LOG(info) << "[ControlHandler] AudioFocus: "
+                     << AudioFocusRequestType_Name(req.audio_focus_type());
+-
+-    using AFR = aap_protobuf::service::control::message::AudioFocusRequestType;
+-    using AFS = aap_protobuf::service::control::message::AudioFocusStateType;
+-
+-    auto state = (req.audio_focus_type() == AFR::AUDIO_FOCUS_RELEASE)
+-        ? AFS::AUDIO_FOCUS_STATE_LOSS
+-        : AFS::AUDIO_FOCUS_STATE_GAIN;
+-
+-    aap_protobuf::service::control::message::AudioFocusNotification resp;
+-    resp.set_focus_state(state);
+-    sendProto(CMT::MESSAGE_AUDIO_FOCUS_NOTIFICATION,
+-              messenger::EncryptionType::ENCRYPTED, resp);
++    askFocus(false, AudioFocusRequestType_Name(req.audio_focus_type()));
+ }
+ 
+ void ControlHandler::handleNavFocus(const uint8_t* data, size_t size) {
+@@ -232,15 +321,9 @@ void ControlHandler::handleNavFocus(const uint8_t* data, size_t size) {
+         AASDK_LOG(error) << "[ControlHandler] Failed to parse NavFocusRequest";
+         return;
+     }
+-
+     AASDK_LOG(info) << "[ControlHandler] NavFocus: "
+                     << NavFocusType_Name(req.focus_type());
+-
+-    aap_protobuf::service::control::message::NavFocusNotification resp;
+-    resp.set_focus_type(
+-        aap_protobuf::service::control::message::NavFocusType::NAV_FOCUS_PROJECTED);
+-    sendProto(CMT::MESSAGE_NAV_FOCUS_NOTIFICATION,
+-              messenger::EncryptionType::ENCRYPTED, resp);
++    askFocus(true, NavFocusType_Name(req.focus_type()));
+ }
+ 
+ void ControlHandler::handleByeByeRequest(const uint8_t* data, size_t size) {
+diff --git a/src/main.cpp b/src/main.cpp
+index dc9c171..a3b9fe6 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -244,6 +244,13 @@ int main(int argc, char* argv[])
+                 if (auto r = app->router()) r->sensorHandler().onSensorEvent(timestamp, data, size);
+             });
+ 
++        // IVX (engine patch 0002): the frontend's answer to a focus request.
++        transport->addTypeHandler(
++            buzz::wire::MsgType::FOCUS_REPLY,
++            [app](uint64_t, const void* data, std::size_t size) {
++                if (auto r = app->router()) r->controlHandler().onFocusReply(data, size);
++            });
++
+         transport->addTypeHandler(
+             buzz::wire::MsgType::MICROPHONE_AUDIO,
+             [app](uint64_t timestamp, const void* data, std::size_t size) {

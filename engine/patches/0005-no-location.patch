@@ -1,0 +1,67 @@
+IVX engine patch 0005: no location (IVX-PRJ-001 D2: the car's position is not given to the phone; WP01's list item 5).
+SENSOR_LOCATION out of both default service discovery files and refused from any configuration the frontend sends;
+a location given to the sensor handler is dropped, with one log line.
+
+diff --git a/configuration/ServiceDiscoveryResponse.default.json b/configuration/ServiceDiscoveryResponse.default.json
+index c3a1ebe..4cdc051 100644
+--- a/configuration/ServiceDiscoveryResponse.default.json
++++ b/configuration/ServiceDiscoveryResponse.default.json
+@@ -32,7 +32,6 @@
+       "sensor_source_service": {
+         "sensors": [
+           { "sensor_type": "SENSOR_DRIVING_STATUS_DATA" },
+-          { "sensor_type": "SENSOR_LOCATION" },
+           { "sensor_type": "SENSOR_NIGHT_MODE" },
+           { "sensor_type": "SENSOR_COMPASS" },
+           { "sensor_type": "SENSOR_SPEED" },
+diff --git a/configuration/ServiceDiscoveryResponse.textproto b/configuration/ServiceDiscoveryResponse.textproto
+index 5f9e098..d359d5f 100644
+--- a/configuration/ServiceDiscoveryResponse.textproto
++++ b/configuration/ServiceDiscoveryResponse.textproto
+@@ -29,9 +29,6 @@ channels {
+       sensors {
+         sensor_type: SENSOR_DRIVING_STATUS_DATA
+       }
+-      sensors {
+-        sensor_type: SENSOR_LOCATION
+-      }
+       sensors {
+         sensor_type: SENSOR_NIGHT_MODE
+       }
+diff --git a/src/Configuration/ServiceConfig.cpp b/src/Configuration/ServiceConfig.cpp
+index 2818b85..c4cd247 100644
+--- a/src/Configuration/ServiceConfig.cpp
++++ b/src/Configuration/ServiceConfig.cpp
+@@ -184,6 +184,8 @@ std::string buildSensorSource(const json& j,
+             auto err = PARSE_ENUM(s, "sensor_type", &st,
+                                   service::sensorsource::message::SensorType);
+             if (!err.empty()) return err;
++            // IVX (engine patch 0005): the car's position is not offered to the phone (IVX-PRJ-001 D2).
++            if (st == service::sensorsource::message::SensorType::SENSOR_LOCATION) continue;
+             out->add_sensors()->set_sensor_type(st);
+         }
+     }
+diff --git a/src/Lite/SensorHandler.cpp b/src/Lite/SensorHandler.cpp
+index 879e014..d69e9a9 100644
+--- a/src/Lite/SensorHandler.cpp
++++ b/src/Lite/SensorHandler.cpp
+@@ -151,12 +151,13 @@ void SensorHandler::onSensorEvent(uint64_t timestamp,
+ 
+     bool handled = false;
+ 
+-    if (json.contains("location") && json["location"].is_object()) {
+-        sendLocationIndication(json["location"]);
+-        handled = true;
+-    } else if (json.contains("location")) {
+-        AASDK_LOG(error) << "[LiteSensor] json location is not an object";
+-        return;
++    // IVX (engine patch 0005): no position goes to the phone (IVX-PRJ-001 D2), whatever the frontend sends.
++    if (json.contains("location")) {
++        static bool told = false;
++        if (!told) {
++            AASDK_LOG(warning) << "[LiteSensor] a location was given and is dropped: the car's position is not sent (IVX)";
++            told = true;
++        }
+     }
+ 
+     if (json.contains("night_mode") && json["night_mode"].is_object()) {

@@ -1,0 +1,18 @@
+IVX engine patch 0003: the call's sound as TELEPHONY_AUDIO (transport type 11), not SYSTEM_AUDIO (upstream's own TODO).
+So the audio service plays it in the CALL role and the ring's rules apply (IVX-PRJ-001 §6.4, §6.6; WP01's list item 3).
+
+diff --git a/src/Lite/TelephonyAudioHandler.cpp b/src/Lite/TelephonyAudioHandler.cpp
+index 9f65720..4b01610 100644
+--- a/src/Lite/TelephonyAudioHandler.cpp
++++ b/src/Lite/TelephonyAudioHandler.cpp
+@@ -44,8 +44,8 @@ namespace {
+ using Control = aap_protobuf::service::control::message::ControlMessageType;
+ using Media   = aap_protobuf::service::media::sink::MediaMessageId;
+ 
+-// TODO: add dedicated telephony msg type to transport wire protocol.
+-constexpr auto kTransportMsgType = buzz::wire::MsgType::SYSTEM_AUDIO;
++// IVX (engine patch 0003): the call's sound is its own type, for the audio service's CALL role (IVX-PRJ-001 §6.4, §6.6).
++constexpr auto kTransportMsgType = buzz::wire::MsgType::TELEPHONY_AUDIO;
+ 
+ } // namespace
+ 
