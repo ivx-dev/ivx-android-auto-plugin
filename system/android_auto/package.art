@@ -1,0 +1,117 @@
+// Android Auto (plugin 29, `system.android_auto`, IVX-PRJ-001): the manager's model. Apache-2.0, our own: the manager and the view
+// speak it and link nothing of the engine's (GPL-3.0); frames, sound and touch never travel here (§3.1: the frame socket).
+// The session, as the manager has it from the bridge; what the shell may show of it (L8 decides, §4); what Nina may do with it
+// (the owner's D3: open, close, play and pause, nothing that starts a phone application). Nothing of the phone's content is logged.
+package system.android_auto
+
+import system.ivx_plugin.*
+
+enum ProjectionPhase {
+    PROJECTION_PHASE_UNKNOWN = 0
+    PROJECTION_IDLE = 1             // no phone
+    PROJECTION_ATTACHED = 2         // a phone is there (USB switched to the accessory mode, or the wireless start done)
+    PROJECTION_NEGOTIATING = 3      // version, TLS, service discovery
+    PROJECTION_READY = 4            // a session: the phone may present, nothing is shown
+    PROJECTION_PRESENTING = 5       // L8 granted a class; frames of this generation go to the view
+    PROJECTION_RELEASING = 6        // the phone or the person ended it; its grants are given back
+    PROJECTION_FAILED = 7           // see `problem`; back to IDLE when the phone is gone
+}
+enum ProjectionProblem {
+    PROJECTION_NO_PROBLEM = 0
+    PROJECTION_NO_CREDENTIAL = 1    // no head unit credential (IVX-PRJ-001 §0, D1): no session with a real phone
+    PROJECTION_ENGINE = 2           // the engine ended; Theia restarts it
+    PROJECTION_HANDSHAKE = 3        // the phone refused the session
+    PROJECTION_SIZE = 4             // the phone refused every size offered (§6.3)
+    PROJECTION_TRANSPORT = 5        // the cable or the link went away during a session
+}
+enum ProjectionTransport { PROJECTION_TRANSPORT_UNKNOWN = 0  PROJECTION_USB = 1  PROJECTION_WIFI = 2 }
+enum ProjectionClass {              // the shell's classes (the layout rule); what L8 granted
+    PROJECTION_CLASS_NONE = 0
+    PROJECTION_CARD = 1             // the collapsed card on Home: never the projected picture (AA-T01)
+    PROJECTION_SIMPLE = 2           // 455 or 910 wide: what plays and the next turn, drawn by us
+    PROJECTION_FULL = 3             // 1280 wide: the phone's picture
+}
+enum ProjectionRole {               // the engine's sound and microphone, one lease each with the audio service
+    PROJECTION_ROLE_UNKNOWN = 0
+    PROJECTION_MEDIA = 1
+    PROJECTION_GUIDANCE = 2
+    PROJECTION_SYSTEM = 3
+    PROJECTION_CALL = 4             // the phone's call while projecting: M4's call (one call, AA-T04)
+    PROJECTION_ASSISTANT = 5        // the phone's assistant and its microphone grant (§6.5): fenced by a ring like Nina
+}
+enum ProjectionLease { PROJECTION_LEASE_NONE = 0  PROJECTION_ASKED = 1  PROJECTION_GRANTED = 2  PROJECTION_DUCKED = 3  PROJECTION_LOST = 4 }
+
+message ProjectionRoleState { ProjectionRole role  ProjectionLease lease }
+message ProjectionNowPlaying {      // the phone's media status channel (0004), for the SIMPLE face; empty when it tells nothing
+    string title [max_size:64]
+    string artist [max_size:64]
+    bool playing
+}
+message ProjectionNextTurn {        // the phone's navigation status channel (0004), for the SIMPLE face
+    bool guiding                    // the phone guides; with native guidance on, the phone's nav focus is NATIVE (AA-T03)
+    string road [max_size:48]
+    uint32 distance_m
+    uint32 turn                     // the phone's own turn code, shown as an arrow; 0: none
+}
+message ProjectionState {
+    PluginStamp stamp
+    ProjectionPhase phase
+    ProjectionProblem problem
+    ProjectionTransport transport
+    uint32 generation                       // one more at each session; input and frames of another are dropped (CON-T08)
+    string phone [max_size:48]              // the label the phone gives itself: shown, never an identity, never logged
+    ProjectionClass shown                   // what L8 granted; NONE: in the background
+    uint32 width                            // of the projected picture, as negotiated
+    uint32 height
+    repeated ProjectionRoleState roles [max_count:5]
+    bool nav_projected                      // the phone holds navigation's focus
+    bool calling                            // the phone reports a call (its phone status channel)
+    ProjectionNowPlaying now_playing
+    ProjectionNextTurn next_turn
+    bool driving                            // as the car reports it; typing on the phone's picture is the phone's rule to apply
+}
+
+message ProjectionNow { }
+message ProjectionShow { ProjectionClass shown  uint32 width  uint32 height }   // L8's grant, through the shell
+message ProjectionWithdraw { }                                                  // L8 takes the screen back; the session goes on
+message ProjectionEnd { }                                                       // the person ends the session
+message ProjectionMedia { bool play }                                           // Nina's play and pause (D3), and the card's button
+message ProjectionLeaseAnswer { ProjectionRole role  ProjectionLease lease }   // the audio service's answer to a lease asked (0002)
+message ProjectionNativeGuidance { bool on }                                    // native navigation guides: the phone's nav focus is refused
+message ProjectionCar { bool driving  bool night }                              // the Vehicle Observer's two readings; never a position (D2)
+message ProjectionAnswer { PluginReason reason  ProjectionState state }
+
+interface senderReceiver ProjectionEvents  { data ProjectionState projection_state }
+interface clientServer   ProjectionControl {
+    operation Now(in request: ProjectionNow) returns ProjectionState                    // reads
+    operation Show(in request: ProjectionShow) returns ProjectionAnswer                  // refused unless READY or PRESENTING
+    operation Withdraw(in request: ProjectionWithdraw) returns ProjectionAnswer
+    operation End(in request: ProjectionEnd) returns ProjectionAnswer
+    operation Media(in request: ProjectionMedia) returns ProjectionAnswer                // refused without a session
+    operation Lease(in request: ProjectionLeaseAnswer) returns ProjectionAnswer          // the audio service
+    operation NativeGuidance(in request: ProjectionNativeGuidance) returns ProjectionAnswer
+    operation Car(in request: ProjectionCar) returns ProjectionAnswer
+}
+
+node atomic AndroidAutoManager {
+    tipc type=0xd0495301 instance=29
+    requires_timers
+    reporting = true
+    ports {
+        server control provides ProjectionControl
+        sender events  provides ProjectionEvents
+    }
+    params {
+        bridge: string = "/run/ivx-plugins/android-auto/bridge.sock"   // the bridge's control socket (state in, commands out)
+        stand_in: bool = false                                          // the stand-in engine instead of a phone (standin/)
+    }
+}
+
+node atomic AndroidAutoView {
+    tipc type=0xd0495302 instance=29
+    reporting = true
+    ports {
+        client control requires ProjectionControl
+        receiver events requires ProjectionEvents
+    }
+}
