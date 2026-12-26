@@ -18,7 +18,7 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 |---|---|---|
 | `engine/` | OpenAutoCore at `engine/PIN` (50e89c4), the credential cut, our patches in `patches/` | GPL-3.0 |
 | `adapter/` | (next) the plugin's process that reads the engine's shared memory and serves frames and events to the view over our own socket | GPL-3.0 |
-| `standin/` | (next) a stand-in engine: our own recorded clip and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
+| `standin/` | a stand-in engine (`standin/README.md`): our own clips and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
 | `system/` | (next) the presenter, a Theia node: the session's states, leases and ducking through the audio service, one guidance, one call, driving | GPL-3.0 |
 | `view/` | (next) the card, SIMPLE and FULL at 455, 910 and 1280, the picture as a texture, touch transformed | Apache-2.0 |
 
@@ -27,13 +27,13 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | # | Patch | State |
 |---|---|---|
 | 0001 | the credential from files | done: the patched engine has no PEM marker (upstream's has 2) |
-| 0002 | audio and navigation focus asked of the audio service, not always granted; nav focus only without native guidance | |
-| 0003 | telephony audio its own message type (upstream's own TODO) | |
-| 0004 | navigation, media and phone status sent out as events | |
-| 0005 | no location in the service discovery reply, none sent | |
-| 0006 | one Bluetooth owner: no adapter properties set here, the profile through the phone plugin | |
-| 0007 | IVX's own identity in service discovery; its files under the plugin's state folder | |
-| 0008 | Bazel 9 (protobuf 33.4, rules_foreign_cc 0.15.1, the rest) | |
+| 0002 | audio and navigation focus asked of the frontend (focusRequest/focusReply), not always granted; nav PROJECTED only on its word; 500 ms default LOSS / NATIVE | done: built; the stand-in's loopback test checks the default |
+| 0003 | telephony audio its own message type, telephonyAudio (upstream's own TODO); the transport patched for types 11 to 14, protocolVersion 2 (`patches/transport/`) | done: built |
+| 0004 | navigation, media and phone status sent out as `status` events (engine/EVENTS.md); their contents out of every log | done: built |
+| 0005 | no location in the service discovery reply, none sent; a location given is dropped with one log line | done: built |
+| 0006 | one Bluetooth owner: no adapter properties, no profile; the RFCOMM socket handed over on IVX_AA_BT_HANDOFF; Wi-Fi from IVX_AA_WIFI_FILE; wireless off unless configured | done: built; without configuration it opens no port |
+| 0007 | IVX's own identity in service discovery; driver side from IVX_AA_DRIVER_POSITION (default LEFT); its files under IVX_AA_STATE_DIR | done: built |
+| 0008 | Bazel 9.1.0 (protobuf 33.4, rules_cc 0.2.17, rules_foreign_cc 0.15.1, capnp-cpp 1.5.0, boost 1.89, googletest 1.17.0.bcr.2, hermetic_cc_toolchain 4.3.0, the rest) | done: amd64 and arm64 built on 9.1.0 |
 
     engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 8.5.1 until 0008
     engine/check-no-credential.sh /tmp/engine /tmp/engine/bazel-bin/openautocore
