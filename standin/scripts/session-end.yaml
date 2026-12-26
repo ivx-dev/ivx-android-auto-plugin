@@ -1,0 +1,9 @@
+# A session ends cleanly: projection and sound stop, nav focus goes back, the phone is gone from the device list.
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.2, do: session_start}
+- {at: 0.3, do: video, file: clip-1280x720.h264, seconds: 3}
+- {at: 0.4, do: audio, stream: media, hz: 440, seconds: 2.5}
+- {at: 3,   do: focus, kind: audio, request: AUDIO_FOCUS_RELEASE}
+- {at: 3.1, do: focus, kind: nav, request: NAV_FOCUS_NATIVE}
+- {at: 3.5, do: session_end}
+- {at: 4,   do: end}

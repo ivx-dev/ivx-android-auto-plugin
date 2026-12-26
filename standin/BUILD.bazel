@@ -1,0 +1,47 @@
+# Copyright 2026 the IVX authors. GPL-3.0-or-later.
+# The stand-in engine (README.md here).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+cc_library(
+    name = "standin_lib",
+    srcs = ["src/H264.cpp", "src/Script.cpp", "src/Tone.cpp"],
+    hdrs = ["src/H264.hpp", "src/Script.hpp", "src/Tone.hpp"],
+    strip_include_prefix = "src",
+    copts = ["-std=c++20"],
+)
+
+cc_binary(
+    name = "standin",
+    srcs = ["src/main.cpp"],
+    copts = ["-std=c++20"],
+    data = glob(["clips/*.h264"]),
+    deps = [
+        ":standin_lib",
+        "@open_auto_transport",
+    ],
+)
+
+[cc_test(
+    name = t,
+    srcs = ["tests/%s.cpp" % t],
+    copts = ["-std=c++20"],
+    deps = [":standin_lib", "@googletest//:gtest_main"],
+) for t in ["script_test", "h264_test", "tone_test"]]
+
+sh_test(
+    name = "scripts_test",
+    srcs = ["tests/check-scripts.sh"],
+    args = ["$(location :standin)"] + ["$(location %s)" % s for s in glob(["scripts/*.yaml"])],
+    data = [":standin"] + glob(["scripts/*.yaml"]),
+)
+
+# Over shared memory, with a second process and a few seconds of play: manual.
+cc_test(
+    name = "loopback_test",
+    srcs = ["tests/loopback_test.cpp"],
+    copts = ["-std=c++20"],
+    data = [":standin"],
+    tags = ["manual"],
+    deps = ["@open_auto_transport", "@googletest//:gtest_main"],
+)

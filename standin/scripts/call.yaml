@@ -1,0 +1,14 @@
+# A call during media: the phone takes transient focus, its sound comes as telephonyAudio, then gives focus back.
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.2, do: session_start}
+- {at: 0.3, do: video, file: clip-800x480.h264, seconds: 8}
+- {at: 0.4, do: focus, kind: audio, request: AUDIO_FOCUS_GAIN}
+- {at: 0.5, do: audio, stream: media, hz: 440, seconds: 2}
+- {at: 2.5, do: status, channel: phone, message: PhoneStatus, text: "calls { phone_state: INCOMING }"}
+- {at: 2.6, do: focus, kind: audio, request: AUDIO_FOCUS_GAIN_TRANSIENT}
+- {at: 2.8, do: audio, stream: telephony, hz: 350, seconds: 3}
+- {at: 6,   do: status, channel: phone, message: PhoneStatus, text: ""}
+- {at: 6.1, do: focus, kind: audio, request: AUDIO_FOCUS_RELEASE}
+- {at: 6.2, do: focus, kind: audio, request: AUDIO_FOCUS_GAIN}
+- {at: 6.3, do: audio, stream: media, hz: 440, seconds: 1.5}
+- {at: 8.5, do: end}

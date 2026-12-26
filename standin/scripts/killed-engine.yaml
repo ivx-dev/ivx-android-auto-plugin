@@ -1,0 +1,6 @@
+# The engine is killed in the middle of projection: no session end, no stop, the shared memory left behind.
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.2, do: session_start}
+- {at: 0.3, do: video, file: clip-800x480.h264, seconds: 10}
+- {at: 0.4, do: audio, stream: media, hz: 440, seconds: 10}
+- {at: 2,   do: crash}

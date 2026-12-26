@@ -1,0 +1,12 @@
+# A guidance prompt over media: navigation status, a ducking focus request, the prompt as guidanceAudio, focus released.
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.2, do: session_start}
+- {at: 0.3, do: focus, kind: nav, request: NAV_FOCUS_PROJECTED}
+- {at: 0.4, do: video, file: clip-800x480.h264, seconds: 5}
+- {at: 0.5, do: audio, stream: media, hz: 440, seconds: 4}
+- {at: 1,   do: status, channel: navigation, message: NavigationStatus, text: "status: ACTIVE"}
+- {at: 1.1, do: status, channel: navigation, message: NavigationState, text: "steps { maneuver { type: TURN } }"}
+- {at: 1.5, do: focus, kind: audio, request: AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK}
+- {at: 1.6, do: audio, stream: guidance, hz: 880, seconds: 1.2}
+- {at: 3,   do: focus, kind: audio, request: AUDIO_FOCUS_RELEASE}
+- {at: 5.5, do: end}

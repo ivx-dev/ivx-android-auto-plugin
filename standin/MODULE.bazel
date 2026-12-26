@@ -1,0 +1,27 @@
+# Copyright 2026 the IVX authors. GPL-3.0-or-later.
+module(name = "ivx_aa_standin", version = "0.1.0")
+
+bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "rules_shell", version = "0.7.1")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+bazel_dep(name = "capnp-cpp", version = "1.5.0")
+bazel_dep(name = "boost.asio", version = "1.89.0.bcr.2")
+bazel_dep(name = "boost.interprocess", version = "1.89.0.bcr.2")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "open_auto_transport", version = "0.0.28")
+bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0", dev_dependency = True)
+
+toolchains = use_extension("@hermetic_cc_toolchain//toolchain:ext.bzl", "toolchains", dev_dependency = True)
+use_repo(toolchains, "zig_sdk")
+
+# The transport as the engine has it: v0.0.28 with IVX's patches (engine/patches/transport, linked in third_party/).
+git_override(
+    module_name = "open_auto_transport",
+    remote = "https://github.com/buzzcola3/OpenAutoTransport.git",
+    tag = "v0.0.28",
+    patches = [
+        "//third_party:transport_patches/0001-ivx-message-types.patch",
+        "//third_party:transport_patches/0002-shm-name-from-env.patch",
+    ],
+    patch_strip = 1,
+)

@@ -1,0 +1,4 @@
+build --cxxopt=-std=c++20
+build:arm64_gnu --platforms=@zig_sdk//platform:linux_arm64
+build:arm64_gnu --extra_toolchains=@zig_sdk//toolchain:linux_arm64_gnu.2.31
+build:arm64_gnu --define=libc=gnu
