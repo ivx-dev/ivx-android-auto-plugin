@@ -10,12 +10,15 @@ not build, or whose case still passes is reported, and the run ends with 1. Run 
 """
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 
 TOP = pathlib.Path(__file__).resolve().parent.parent
-BAZEL = os.environ.get("BAZEL", str(TOP.parent / "scripts/bazel"))   # the repository's pinned Bazel, or BAZEL
-BAZEL_FLAGS = os.environ.get("BAZEL_FLAGS", "").split()
+# BAZEL: the command, with any startup options (as bridge/README.md says: the same --output_user_root as the tests, so that
+# the modules fetched there are found; .bazelrc disables downloads). BAZEL_FLAGS: options of `bazel test`, e.g. --jobs=4.
+BAZEL = shlex.split(os.environ.get("BAZEL", str(TOP.parent / "scripts/bazel")))
+BAZEL_FLAGS = shlex.split(os.environ.get("BAZEL_FLAGS", ""))
 S, H, M, K = "src/Session.cpp", "src/Session.hpp", "src/main.cpp", "src/Sockets.cpp"
 UNIT, E2E = "//:session_test", "//:bridge_test"
 
@@ -72,13 +75,16 @@ def run(name):
     select = [f"--test_filter={case}"] if target == UNIT else [f"--test_env=BRIDGE_CASE={case}"]
     try:
         path.write_text(was.replace(old, new))
-        r = subprocess.run([BAZEL] + BAZEL_FLAGS + ["test", target, "--nocache_test_results"] + select,
+        r = subprocess.run(BAZEL + ["test"] + BAZEL_FLAGS + [target, "--nocache_test_results"] + select,
                            cwd=TOP, capture_output=True, text=True)
     finally:
         path.write_text(was)
     out = r.stdout + r.stderr
     if "FAILED TO BUILD" in out or "Build did NOT complete successfully" in out:
         print(f"{name}: does not build: the control does not apply")
+        why = [l for l in out.splitlines() if l.startswith("ERROR")][:2]
+        for l in why:
+            print("    " + l)
         return False
     if r.returncode == 0:
         print(f"{name}: {case} still passes: the control does not hold")

@@ -10,9 +10,24 @@ because it links the engine's transport. Nothing of it is linked into the manage
 | the view | the frame socket: a frame's header and its memory as a file descriptor; touches back | `FRAMES.md` |
 | PipeWire | one stream per role (media, guidance, system, call, assistant), only while its lease is held, never mixed here; the microphone only in the call and with the assistant | below |
 
-    bazel test //:all          # from bridge/, Bazel 9.1.0: session_test, textformat_test, bridge_test (about 45 s)
-    python3 -I tests/controls.py
-    tests/engine_check.sh ENGINE bazel-bin/ivx-prj-bridge       # by hand, with the real engine (engine/prepare.sh)
+## Running the tests
+
+From `bridge/`, with the repository's pinned Bazel (`../scripts/bazel`, 9.1.0). `.bazelrc` disables downloads, so every
+command names the same Bazel output root, `CACHE`, where the modules were fetched (on a new machine, fetch them once with
+`--norepository_disable_download` added to the first command):
+
+    CACHE=/path/to/your/bazel/output_root
+    ../scripts/bazel --output_user_root="$CACHE" test --jobs=4 //:all
+        # session_test, textformat_test, bridge_test (about 50 s; it makes GStreamer's registry once, first)
+    BAZEL="../scripts/bazel --output_user_root=$CACHE" BAZEL_FLAGS=--jobs=4 python3 -I tests/controls.py
+        # each rule broken in turn, its case must fail: "controls: all hold" (one build each, about 15 minutes)
+    tests/engine_check.sh ENGINE bazel-bin/ivx-prj-bridge
+        # by hand, with the real engine built from engine/prepare.sh
+    ../scripts/bazel --output_user_root="$CACHE" shutdown
+
+`BAZEL` is the command with its startup options; `BAZEL_FLAGS` are options of `bazel test`. A control that names
+"does not build" prints Bazel's first error lines under it.
+
 
     ivx-prj-bridge [--control PATH] [--frames PATH] [--video 800x480|1280x720|1920x1080] [--decoder ELEMENT]
                    [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]

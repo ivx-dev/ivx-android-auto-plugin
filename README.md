@@ -28,10 +28,19 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 
 ## The manager
 
-    scripts/bazel build //...                                   # the manager, the view, android-auto.tar; Bazel 9.1.0
-    scripts/bazel test //tests/...                              # session_test and manager_test
-    scripts/bazel test //tests/service:manager_test --test_env=PRJ_CASE=faces_and_steps
-    python3 -I tests/controls.py                                # by hand: each control breaks one rule, its case must fail
+From the repository's top, with the pinned Bazel (`scripts/bazel`, 9.1.0). `CACHE` is the Bazel output root to use (the
+same one every time keeps what was fetched):
+
+    CACHE=/path/to/your/bazel/output_root
+    scripts/bazel --output_user_root="$CACHE" build --jobs=4 //...       # the manager, the view, android-auto.tar
+    scripts/bazel --output_user_root="$CACHE" test --jobs=4 //tests/...  # session_test and manager_test
+    scripts/bazel --output_user_root="$CACHE" test --jobs=4 //tests/service:manager_test --test_env=PRJ_CASE=faces_and_steps
+    BAZEL="scripts/bazel --output_user_root=$CACHE" BAZEL_FLAGS=--jobs=4 python3 -I tests/controls.py
+        # by hand: each control breaks one rule, its case must fail: "controls: all hold"
+    scripts/bazel --output_user_root="$CACHE" shutdown
+
+The bridge, the engine and the stand-in are Bazel modules of their own; their commands are in their READMEs
+(`bridge/README.md`).
 
 `manager_test` starts, for each case, a stub of the bridge (system python3 with PyYAML) and the manager, and asks the
 manager over TIPC in a network namespace of its own (`block-network`), as the shell, the audio service and Nina would.

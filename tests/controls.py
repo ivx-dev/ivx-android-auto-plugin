@@ -8,11 +8,17 @@ Each control changes one file in place, runs its case, and writes the file back 
 control whose change does not apply (the text is not there any more), or whose case still passes, is reported, and
 the run ends with 1. Run by hand, not in CI. Apache-2.0.
 """
+import os
 import pathlib
+import shlex
 import subprocess
 import sys
 
 TOP = pathlib.Path(__file__).resolve().parent.parent
+# BAZEL: the command with any startup options (e.g. "scripts/bazel --output_user_root=DIR"); BAZEL_FLAGS: options of
+# `bazel test` (e.g. --jobs=4). README.md, "The manager".
+BAZEL = shlex.split(os.environ.get("BAZEL", str(TOP / "scripts/bazel")))
+BAZEL_FLAGS = shlex.split(os.environ.get("BAZEL_FLAGS", ""))
 SESSION = "apps/AndroidAutoPlugin/impl/Session.cc"
 
 # name: (file, the text, what it becomes, the test, the case)
@@ -69,7 +75,7 @@ def run(name):
         return False
     try:
         path.write_text(was.replace(old, new))
-        r = subprocess.run([str(TOP / "scripts/bazel"), "test", target, f"--test_env=PRJ_CASE={case}", "--nocache_test_results"],
+        r = subprocess.run(BAZEL + ["test"] + BAZEL_FLAGS + [target, f"--test_env=PRJ_CASE={case}", "--nocache_test_results"],
                            cwd=TOP, capture_output=True, text=True)
     finally:
         path.write_text(was)

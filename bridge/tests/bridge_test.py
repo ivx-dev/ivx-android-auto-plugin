@@ -554,6 +554,14 @@ def main():
     for k in ("bridge", "standin", "clips", "scripts"):
         setattr(args, k, os.path.abspath(getattr(args, k)))
     names = args.cases or ([os.environ["BRIDGE_CASE"]] if os.environ.get("BRIDGE_CASE") else list(CASES))
+    # GStreamer scans every plugin of the machine into its registry the first time a process starts it: 5 to 6 s, more under
+    # load, which the first case's 6 s wait for a session cannot also hold. The registry is made once here, in the test's
+    # own folder, and every bridge of the run reads it.
+    registry = os.path.join(os.environ.get("TEST_TMPDIR") or tempfile.gettempdir(), "ivx-prj-gst-registry-%d.bin" % os.getpid())
+    os.environ["GST_REGISTRY"] = registry
+    start = time.monotonic()
+    subprocess.run(["gst-inspect-1.0", "coreelements"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+    print("GStreamer's registry made in %.1f s" % (time.monotonic() - start), flush=True)
     failed = 0
     for n in names:
         start = time.monotonic()
@@ -565,6 +573,8 @@ def main():
             print("FAIL %s: %s" % (n, e), flush=True)
             if not isinstance(e, Failed):
                 traceback.print_exc()
+    if os.path.exists(registry):
+        os.unlink(registry)
     return 1 if failed else 0
 
 
