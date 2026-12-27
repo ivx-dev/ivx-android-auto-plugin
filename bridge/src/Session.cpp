@@ -592,6 +592,13 @@ void Session::engine_lost() {
 
 // ---- the view ------------------------------------------------------------------------------------------------------
 
+std::optional<Settings::TouchArea> Settings::touch_area(const std::string& word) {
+    if (word == "ui") return TouchArea::Ui;
+    if (word == "video") return TouchArea::Video;
+    if (word == "picture") return TouchArea::Picture;
+    return std::nullopt;
+}
+
 std::optional<Touch> Session::view_touch(std::string_view packet) {
     const auto t = json::parse(packet);
     if (!t || t->kind != json::Value::Object) { ++touches_dropped_; return std::nullopt; }
@@ -606,12 +613,16 @@ std::optional<Touch> Session::view_touch(std::string_view packet) {
         return std::nullopt;
     }
     // From the view's size, which spans the picture it shows (the video less its margins, FRAMES.md crop), to 0..1 of
-    // that same picture: the touchscreen offered to the phone is the picture's size, not the video's (0.1.4: with the
-    // video's size and the margin's offset the phone took a tap only sometimes, at the wrong height; the bench, 27 Dec)
-    const bool video = settings_.touch_video;
-    const auto norm = [video](double v, uint32_t view, uint32_t size, uint32_t margin) {
+    // the touchscreen offered (Settings::touch); the engine scales it to that touchscreen's pixels
+    const auto area = settings_.touch;
+    const auto norm = [area](double v, uint32_t view, uint32_t size, uint32_t margin) {
         const double in = std::clamp(v / static_cast<double>(view), 0.0, 1.0);   // 0..1 of the picture
-        return static_cast<float>(video ? (in * (size - margin) + margin / 2.0) / size : in);
+        switch (area) {
+            case Settings::TouchArea::Ui: return static_cast<float>(in * (size - margin) / size);
+            case Settings::TouchArea::Video: return static_cast<float>((in * (size - margin) + margin / 2.0) / size);
+            case Settings::TouchArea::Picture: break;
+        }
+        return static_cast<float>(in);
     };
     Touch out;
     out.x = norm(x->number, view_w_, settings_.width, settings_.width_margin);

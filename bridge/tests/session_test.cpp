@@ -426,19 +426,18 @@ TEST(Margins, declared_to_the_phone_when_they_fit) {
     ASSERT_NE(video, nullptr);
     EXPECT_EQ(video->whole_number("height_margin"), 320);
     EXPECT_EQ(video->whole_number("width_margin"), 0);
-    // the touchscreen is the picture the phone draws, the video less its margins, as the taps are sent
-    const json::Value* touch = nullptr;
-    for (const auto& ch : c.get("channels")->items)
-        if (ch.whole_number("id").value_or(-1) == 8) touch = &ch.get("input_source_service")->get("touchscreen")->items.at(0);
-    ASSERT_NE(touch, nullptr);
-    EXPECT_EQ(touch->whole_number("width"), 1280);
-    EXPECT_EQ(touch->whole_number("height"), 400);
-    // switched to the whole video: the touchscreen is the video's size
-    s.touch_video = true;
-    const auto v = object(configuration(s));
-    for (const auto& ch : v.get("channels")->items)
-        if (ch.whole_number("id").value_or(-1) == 8) EXPECT_EQ(ch.get("input_source_service")->get("touchscreen")->items.at(0).whole_number("height"), 720);
-    s.touch_video = false;
+    // the touchscreen offered: the whole video for ui (the default) and video, the picture for picture
+    const auto touch_height = [](const json::Value& conf) -> int64_t {
+        for (const auto& ch : conf.get("channels")->items)
+            if (ch.whole_number("id").value_or(-1) == 8) return ch.get("input_source_service")->get("touchscreen")->items.at(0).whole_number("height").value_or(-1);
+        return -1;
+    };
+    EXPECT_EQ(touch_height(c), 720);
+    s.touch = Settings::TouchArea::Video;
+    EXPECT_EQ(touch_height(object(configuration(s))), 720);
+    s.touch = Settings::TouchArea::Picture;
+    EXPECT_EQ(touch_height(object(configuration(s))), 400);
+    s.touch = Settings::TouchArea::Ui;
     s.height_margin = 321;   // half on each side
     EXPECT_FALSE(s.margins_fit());
     s.height_margin = 720;   // nothing left

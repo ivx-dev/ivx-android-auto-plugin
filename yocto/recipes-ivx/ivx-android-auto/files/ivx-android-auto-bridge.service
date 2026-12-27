@@ -9,7 +9,7 @@ ConditionPathExists=/usr/libexec/ivx/android-auto/ivx-prj-bridge
 [Service]
 # 1280x720 is the size a phone has; the margins leave 1280x476, the shape of the room under the top bar beside Nina
 # (910x338): fitted into it without bars (the bench, 27 Dec; 0x320 left 27 px above and below).
-Environment="IVX_AA_DECODER=@DECODER@" "IVX_AA_CONVERT=@CONVERT@" IVX_AA_VIDEO=1280x720 IVX_AA_MARGINS=0x244 IVX_AA_TOUCH=video
+Environment="IVX_AA_DECODER=@DECODER@" "IVX_AA_CONVERT=@CONVERT@" IVX_AA_VIDEO=1280x720 IVX_AA_MARGINS=0x244 IVX_AA_TOUCH=ui
 EnvironmentFile=-/etc/ivx/target.d/android-auto.env
 EnvironmentFile=-/etc/ivx/android-auto.env
 ExecStart=/usr/libexec/ivx/android-auto/ivx-prj-bridge --decoder ${IVX_AA_DECODER} --convert ${IVX_AA_CONVERT} --video ${IVX_AA_VIDEO} --margins ${IVX_AA_MARGINS} --touch ${IVX_AA_TOUCH}
