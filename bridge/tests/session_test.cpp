@@ -426,6 +426,13 @@ TEST(Margins, declared_to_the_phone_when_they_fit) {
     ASSERT_NE(video, nullptr);
     EXPECT_EQ(video->whole_number("height_margin"), 320);
     EXPECT_EQ(video->whole_number("width_margin"), 0);
+    // the touchscreen is the picture the phone draws, the video less its margins, as the taps are sent
+    const json::Value* touch = nullptr;
+    for (const auto& ch : c.get("channels")->items)
+        if (ch.whole_number("id").value_or(-1) == 8) touch = &ch.get("input_source_service")->get("touchscreen")->items.at(0);
+    ASSERT_NE(touch, nullptr);
+    EXPECT_EQ(touch->whole_number("width"), 1280);
+    EXPECT_EQ(touch->whole_number("height"), 400);
     s.height_margin = 321;   // half on each side
     EXPECT_FALSE(s.margins_fit());
     s.height_margin = 720;   // nothing left

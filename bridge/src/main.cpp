@@ -11,7 +11,9 @@
 // heartbeat stops (engine patch 0010) the bridge tells the manager and ends with 3: Theia starts the two again. SIGTERM or
 // SIGINT ends it with 0 within kStopWithin, whatever GStreamer or PipeWire wait for; a second one at once.
 
+#include <execinfo.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sys/eventfd.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -56,6 +58,33 @@ void stop_signal(int n) {
 constexpr std::chrono::milliseconds kStopWithin{1500};
 
 void say(const std::string& line) { std::cerr << "ivx-prj-bridge: " << line << std::endl; }
+
+// The main loop comes round every 100 ms. One that has not come round in kStuckAfter is held by a call that never
+// returns (the bench, 27 Dec: at an unplug the loop stood still in a futex wait, the decoder's thread at 100%, and a phone
+// plugged in again was never taken). Its stack goes to the journal, which says where, and the process ends with 3:
+// systemd starts it again (Restart=always) and the manager hands it the phone anew.
+constexpr std::chrono::seconds kStuckAfter{8};
+std::atomic<int64_t> loop_beat{0};
+pthread_t main_thread;
+void main_stack(int) {
+    void* frames[48];
+    const int n = ::backtrace(frames, 48);
+    static const char head[] = "ivx-prj-bridge: the main loop's stack:\n";
+    (void)!::write(2, head, sizeof head - 1);
+    ::backtrace_symbols_fd(frames, n, 2);
+}
+void watch_loop() {
+    while (running) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        const auto beat = Clock::time_point(Clock::duration(loop_beat.load()));
+        if (!running || beat == Clock::time_point{} || Clock::now() - beat < kStuckAfter) continue;
+        say("the main loop has not come round in " +
+            std::to_string(std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - beat).count()) + " s: ending for a restart");
+        ::pthread_kill(main_thread, SIGUSR1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::_Exit(3);
+    }
+}
 
 uint64_t now_us() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());
@@ -137,6 +166,13 @@ int main(int argc, char** argv) {
     gst_init(&argc, &argv);
     std::signal(SIGTERM, stop_signal);
     std::signal(SIGINT, stop_signal);
+    {   // the watch of the main loop: backtrace's first call loads its library, never in the handler
+        void* warm[1];
+        ::backtrace(warm, 1);
+        main_thread = ::pthread_self();
+        std::signal(SIGUSR1, main_stack);
+        std::thread(watch_loop).detach();
+    }
 
     Session session(o.settings);
     Server control(o.control);
@@ -222,6 +258,7 @@ int main(int argc, char** argv) {
     auto listed_at = Clock::now();
     int code = 0;
     while (running) {
+        loop_beat = Clock::now().time_since_epoch().count();
         pollfd p[5] = {{control.listening(), POLLIN, 0}, {control.peer(), POLLIN, 0}, {frames.listening(), POLLIN, 0},
                        {frames.peer(), POLLIN, 0}, {inbox.wake, POLLIN, 0}};
         ::poll(p, 5, 100);

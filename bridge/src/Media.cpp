@@ -183,7 +183,12 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
     std::lock_guard lk(mu_);
     for (const Role r : kRoles) {
         auto& s = streams_[static_cast<size_t>(r)];
-        if (!open[static_cast<size_t>(r)]) { s.reset(); continue; }
+        if (!open[static_cast<size_t>(r)]) {
+            // Closed off this thread too: its state change to NULL may wait for PipeWire, and on the main loop it held the
+            // bridge at the session's end, the phone unplugged and plugged in again never seen (the bench, 27 Dec)
+            if (s) std::thread([gone = std::move(s)]() mutable { gone.reset(); }).detach();
+            continue;
+        }
         if (s) continue;
         const AudioFormat f = format_of(r);
         std::string error;

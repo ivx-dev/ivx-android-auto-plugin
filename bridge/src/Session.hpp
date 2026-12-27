@@ -48,8 +48,8 @@ struct EngineMessage {
     std::string body;
 };
 
-// What the engine's touch message carries (transport TouchEventPayload): normalised 0..1, the engine scales it to the
-// negotiated touch area.
+// What the engine's touch message carries (transport TouchEventPayload): normalised 0..1 of the picture, the engine scales
+// it to the negotiated touch area, which is the picture's size (the video less its margins).
 struct Touch {
     float x = 0, y = 0;
     uint32_t pointer = 0, action = 0;

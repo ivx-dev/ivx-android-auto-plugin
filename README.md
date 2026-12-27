@@ -86,7 +86,7 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | 0013 | the transport's memory for its user alone, 0600 (`patches/transport/0004`): it was readable by every process | done: built; seen on the running engine |
 | 0014 | only a phone is a phone: a device is judged by its interfaces, not taken for its class 0xEF (webcams, microphones), and one that the engine may not open is left out, unsaid | done: built; `engine/tests/run.sh`, with controls |
 | 0015 | room for the phone's largest transfer: the USB read has 64 KiB, not 16384, so a full frame (16384 and its header) no longer overflows it and ends the session, as the phone's first media audio did on the bench | done: applies after 0014 (`engine/apply.sh`), compiles; not yet run on a phone |
-| 0016 | a touch in the video's own pixels: the touchscreen of the service discovery is the whole video, margins included, so the engine no longer takes half a margin off; with it off a tap landed 160 px too high and only the phone's click was heard (the bench, 27 December 2026) |
+| 0016 | a touch in the picture's own pixels: the bridge offers the phone a touchscreen of the picture's size (the video less its margins, 1280x400 for 1280x720 with 0x320) and sends 0..1 of that picture, so the engine takes no margin off (0.1.3 offered the whole video and the phone took a tap only sometimes; the bench, 27 December 2026) |
 
 ## The wireless start: the phone plugin's part
 

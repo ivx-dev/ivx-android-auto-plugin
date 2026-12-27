@@ -625,7 +625,7 @@ def the_frame_socket_for_the_system_ui_alone(args):
 @case
 def frames_cropped_to_the_margins_and_touch_inside(args):
     """1280x720 with margins 0x320 (IVX-PRJ-001 §6.2): every frame says to show 1280x400 from row 160; a touch across the
-    view's 1280x400 reaches the engine in the whole video's 0..1."""
+    view's 1280x400 reaches the engine in that picture's 0..1, the touchscreen offered being 1280x400."""
     w = World(args, "frames-1280.yaml", video="1280x720", margins="0x320")
     try:
         m = Manager(w.control)
@@ -642,7 +642,7 @@ def frames_cropped_to_the_margins_and_touch_inside(args):
         got = [e for e in w.standin_events() if e.get("event") == "touch_received"]
         check(len(got) == 2, "%d touches reached the engine" % len(got))
         check(abs(got[0]["x"] - 0.5) < 1e-3 and abs(got[0]["y"] - 0.5) < 1e-3, "the middle at %r" % got[0])
-        check(abs(got[1]["x"]) < 1e-3 and abs(got[1]["y"] - 160 / 720) < 1e-3, "the top left at %r" % got[1])
+        check(abs(got[1]["x"]) < 1e-3 and abs(got[1]["y"]) < 1e-3, "the top left at %r: 0..1 of the picture, the touchscreen offered is its size" % got[1])
     finally:
         w.close()
 
