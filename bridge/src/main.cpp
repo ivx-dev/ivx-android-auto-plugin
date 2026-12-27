@@ -8,7 +8,8 @@
 //                  [--decoder ELEMENT] [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
 //
 // The transport's shared memory is IVX_AA_TRANSPORT_NAME's (transport patch 0002), as the engine's. When the engine's
-// heartbeat stops (engine patch 0010) the bridge tells the manager and ends with 3: Theia starts the two again.
+// heartbeat stops (engine patch 0010) the bridge tells the manager and ends with 3: Theia starts the two again. SIGTERM or
+// SIGINT ends it with 0 within kStopWithin, whatever GStreamer or PipeWire wait for; a second one at once.
 
 #include <poll.h>
 #include <sys/eventfd.h>
@@ -43,7 +44,16 @@ using buzz::wire::MsgType;
 using Clock = std::chrono::steady_clock;
 
 std::atomic<bool> running{true};
-void stop_signal(int) { running = false; }
+std::atomic<int> signalled{0};
+// The first signal ends the loop; a second one, the process at once (std::atomic<bool> is lock-free: safe in a handler)
+void stop_signal(int n) {
+    if (!running.exchange(false)) std::_Exit(0);
+    signalled = n;
+}
+
+// The orderly end (the transport, the pipelines to NULL) is given this long; then the process ends anyway. A pipeline's
+// state change may wait for PipeWire (a link, its thread), and systemd's stop would wait 90 s for it (the bench, 27 Dec).
+constexpr std::chrono::milliseconds kStopWithin{1500};
 
 void say(const std::string& line) { std::cerr << "ivx-prj-bridge: " << line << std::endl; }
 
@@ -206,11 +216,21 @@ int main(int argc, char** argv) {
     say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", margins " +
         std::to_string(o.settings.width_margin) + "x" + std::to_string(o.settings.height_margin) + ", decoder " + o.decoder);
     std::optional<Clock::time_point> heartbeat;
+    // The device list asked again every 10 s, as upstream's reference frontend does while its device panel is open: a
+    // change whose notice was missed is seen all the same. A list that says the same changes nothing.
+    constexpr auto kListEvery = std::chrono::seconds(10);
+    auto listed_at = Clock::now();
     int code = 0;
     while (running) {
         pollfd p[5] = {{control.listening(), POLLIN, 0}, {control.peer(), POLLIN, 0}, {frames.listening(), POLLIN, 0},
                        {frames.peer(), POLLIN, 0}, {inbox.wake, POLLIN, 0}};
         ::poll(p, 5, 100);
+        if (!running) break;
+        session.tick(Clock::now());   // a try due, a wait over (README.md, the connection's states)
+        if (up && Clock::now() - listed_at >= kListEvery) {
+            listed_at = Clock::now();
+            transport.send(MsgType::CONTROL, 0, R"({"action":"get_devices"})", 25);
+        }
         if (p[0].revents & POLLIN && control.accept()) session.manager_connected();
         if (p[1].fd >= 0 && p[1].revents) {
             if (const auto m = control.receive()) {
@@ -265,10 +285,22 @@ int main(int argc, char** argv) {
         flush();
     }
     running = false;
+    if (signalled) say(std::string("stopped by ") + (signalled == SIGINT ? "SIGINT" : "SIGTERM"));
+    std::thread([code] {
+        std::this_thread::sleep_for(kStopWithin);
+        static const char line[] = "ivx-prj-bridge: the orderly end took too long: ended\n";
+        (void)!::write(2, line, sizeof line - 1);
+        std::_Exit(code);
+    }).detach();
     if (connector.joinable()) connector.join();
-    video.stop();
     say("frames sent " + std::to_string(frames.sent()) + ", dropped " + std::to_string(frames.dropped()) + "; decoded " +
         std::to_string(video.decoded()) + "; touches dropped " + std::to_string(session.touches_dropped()));
-    if (up) transport.stop();
-    return code;
+    if (up) transport.stop();   // first: no more of the engine's data into the pipelines
+    video.stop();
+    audio.stop();               // every stream to NULL; one still starting is left to its own thread
+    control.close();            // the manager hears the bridge go at once
+    frames.close();
+    say("ended");
+    std::cerr.flush();
+    std::_Exit(code);           // nothing of GStreamer's or PipeWire's threads is waited for at the process's end
 }

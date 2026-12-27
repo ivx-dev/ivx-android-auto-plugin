@@ -168,10 +168,15 @@ struct Audio::Stream {
 
 Audio::Audio(std::string sink, std::string source, Microphone mic) : sink_(std::move(sink)), source_(std::move(source)), mic_(std::move(mic)) {}
 
-Audio::~Audio() {
+Audio::~Audio() { stop(); }
+
+void Audio::stop() {
     std::lock_guard lk(mu_);
+    // A stream whose start is under way is held by its thread too, which ends it when the start returns: dropped here,
+    // it is not waited for
     for (auto& s : streams_) s.reset();
     if (capture_) capture_->stop = true;
+    capture_.reset();
 }
 
 void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::map<Role, std::string>& tokens) {

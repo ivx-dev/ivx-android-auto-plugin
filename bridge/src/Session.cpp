@@ -114,6 +114,12 @@ void Session::manager_connected() {
     if (credential_missing_) {
         if (phase_ == Phase::Refused) attached();
         to_manager(json::Writer().set("event", "ended").set("why", "no_credential"));
+    } else if (phase_ == Phase::Declined) {   // the person's End stands: the phone is there, not taken
+        attached();
+        to_manager(json::Writer().set("event", "ended").set("why", "person"));
+    } else if (phase_ == Phase::Refused) {    // given up after the tries
+        attached();
+        to_manager(json::Writer().set("event", "ended").set("why", "transport"));
     } else if (phase_ == Phase::Attached) {
         attached();
         to_manager(json::Writer().set("event", "negotiating"));
@@ -179,6 +185,22 @@ void Session::manager_packet(std::string_view packet) {
         to_engine(ToEngine::FocusReply, w.dump());
         return;
     }
+    if (name == "connect") {   // the person asks for Android Auto again, the phone still plugged in (no generation: no session)
+        person_connect();
+        return;
+    }
+    if (name == "end" && !c->get("generation")) {
+        // The person's End before a session (the manager at attached or negotiating): the start under way is ended
+        if (phase_ != Phase::Attached) { ++commands_dropped_; log("end of no session while " + std::string(word(phase_)) + ": dropped"); return; }
+        to_engine(ToEngine::Control, json::Writer().set("action", "disconnect_device").set("id", device_).dump());
+        to_manager(json::Writer().set("event", "ended").set("why", "person"));
+        try_at_.reset(), try_until_.reset(), fresh_until_.reset();
+        declined_at_ = now_;
+        absent_ = false;
+        reset_seen_ = false;
+        phase(Phase::Declined);
+        return;
+    }
     if (name != "lease" && name != "present" && name != "withdraw" && name != "end" && name != "media") {
         ++commands_dropped_;
         log("manager command of no known kind: dropped");
@@ -213,7 +235,12 @@ void Session::manager_packet(std::string_view packet) {
         to_engine(ToEngine::Control, json::Writer().set("action", "disconnect_device").set("id", device_).dump());
         to_manager(json::Writer().set("event", "ended").set("why", "person"));
         clear_session();
-        phase(Phase::Declined);   // not taken again until the phone has gone and come back
+        // Not taken again until the person asks (connect) or the phone is unplugged; the engine's own reset of the phone,
+        // which takes its entry away and back, is neither (kEndGrace)
+        declined_at_ = now_;
+        absent_ = false;
+        reset_seen_ = false;
+        phase(Phase::Declined);
     } else {   // media: play or pause alone (D3), to the engine as a key (engine patch 0012); adopt() above keeps it to this session
         const auto play = c->boolean("play");
         if (!play) { ++commands_dropped_; log("media without play: dropped"); return; }
@@ -244,61 +271,194 @@ void Session::devices(const json::Value& list) {
         if (!device_.empty() && d.str("id") == device_) mine = &d;
         if (!pick || (d.str("status") == "connected" && pick->str("status") != "connected")) pick = &d;
     }
-    const auto attached = [&] { to_manager(json::Writer().set("event", "attached").set("transport", transport_)); };
+    const bool first = !heard_list_;
+    heard_list_ = true;
+    listed_ = mine != nullptr;
+    const std::string status = mine ? mine->str("status") : "";
     switch (phase_) {
-        case Phase::Idle: {
+        case Phase::Idle:
             if (!pick) return;
-            device_ = pick->str("id");
-            transport_ = pick->str("transport") == "usb" ? "usb" : "wifi";
-            label_ = pick->str("displayName");
-            log("a phone is there, by " + transport_);
-            attached();
-            if (credential_missing_) {
-                // No head unit credential: no session can be made (engine patch 0009); the phone is not taken
-                to_manager(json::Writer().set("event", "ended").set("why", "no_credential"));
-                phase(Phase::Refused);
+            if (first && pick->str("status") == "connected" && !credential_missing_) {
+                // A session from before this bridge (it was started again mid-session, S05): it missed the video's codec
+                // configuration, and a picture needs a new start. The engine is asked for a fresh session: disconnect_device
+                // (it resets the phone's USB), then connect_device when the phone is listed again.
+                device_ = pick->str("id");
+                transport_ = pick->str("transport") == "usb" ? "usb" : "wifi";
+                label_ = pick->str("displayName");
+                log("a session from before this bridge: a fresh one asked");
+                to_manager(json::Writer().set("event", "attached").set("transport", transport_));
+                to_manager(json::Writer().set("event", "negotiating"));
+                to_engine(ToEngine::Control, json::Writer().set("action", "disconnect_device").set("id", device_).dump());
+                tries_ = 0;
+                fresh_until_ = now_ + kFreshWait;
+                phase(Phase::Attached);
                 return;
             }
-            to_manager(json::Writer().set("event", "negotiating"));
-            if (pick->str("status") == "connected") {
-                announce_session();
-                phase(Phase::Session);
-                send_car();
-            } else {
-                to_engine(ToEngine::Control, json::Writer().set("action", "connect_device").set("id", device_).dump());
-                phase(Phase::Attached);
-            }
+            tries_ = 0;   // a phone come: its own tries
+            take(*pick);
             return;
-        }
         case Phase::Attached:
+            if (fresh_until_) {   // waiting for the phone after the engine's reset; its old `connected` is not this session
+                if (mine && status != "connected") {
+                    fresh_until_.reset();
+                    connect_now();
+                }
+                return;
+            }
             if (!mine) {
-                to_manager(json::Writer().set("event", "detached"));
-                phase(Phase::Idle);
-            } else if (mine->str("status") == "connected") {
-                if (const std::string l = mine->str("displayName"); !l.empty()) label_ = l;
-                announce_session();
-                phase(Phase::Session);
-                send_car();
+                gone_away();
+            } else if (status == "connected") {
+                to_session(*mine);
+            } else if (status == "connecting") {
+                connecting_ = true;
+            } else if (connecting_ && !try_at_) {
+                log("the try did not give a session");   // the engine went from connecting back to available
+                try_again();
             }
             return;
         case Phase::Session:
-            if (!mine || mine->str("status") != "connected") {
+            if (!mine || status != "connected") {
+                // Ended by itself (the phone, a USB error, the pings): never Declined, which is the person's alone
                 to_manager(json::Writer().set("event", "ended").set("why", "phone"));
                 clear_session();
-                if (!mine) {
-                    to_manager(json::Writer().set("event", "detached"));
-                    phase(Phase::Idle);
-                } else {
-                    phase(Phase::Declined);
+                if (!mine) { gone_away(); return; }
+                if (now_ - session_since_ >= kSessionHeld) tries_ = 0;
+                log("the session ended by itself, the phone still there");
+                if (tries_ < kRetryAfter.size()) {
+                    to_manager(json::Writer().set("event", "attached").set("transport", transport_));
+                    to_manager(json::Writer().set("event", "negotiating"));
                 }
+                try_again();
             }
             return;
         case Phase::Declined:
-        case Phase::Refused:
+            // The entry's leaving within kEndGrace of the End is the engine's reset of the phone; its coming back is not
+            // a new phone. An absence at the grace's end, or after it, is the unplug (tick).
             if (!mine) {
-                to_manager(json::Writer().set("event", "detached"));
-                phase(Phase::Idle);
+                reset_seen_ = true;
+                if (now_ - declined_at_ >= kEndGrace) gone_away();
+                else absent_ = true;
+                return;
             }
+            absent_ = false;
+            // A phone the engine connected by itself after it went away (as upstream's frontend shows any device listed
+            // connected, its Disconnect notwithstanding): a session, not a black pane over a live one. A `connected` from
+            // before the engine took the phone off its list is the old session's, and stays declined.
+            if (status == "connected" && reset_seen_) {
+                log("the engine connected the phone by itself: a session");
+                gone_away();
+                take(*mine);
+            }
+            return;
+        case Phase::Refused:
+            if (!mine) gone_away();
+            return;
+    }
+}
+
+void Session::take(const json::Value& d) {
+    device_ = d.str("id");
+    transport_ = d.str("transport") == "usb" ? "usb" : "wifi";
+    label_ = d.str("displayName");
+    log("a phone is there, by " + transport_);
+    to_manager(json::Writer().set("event", "attached").set("transport", transport_));
+    if (credential_missing_) {
+        // No head unit credential: no session can be made (engine patch 0009); the phone is not taken
+        to_manager(json::Writer().set("event", "ended").set("why", "no_credential"));
+        why_ = Why::NoCredential;
+        phase(Phase::Refused);
+        return;
+    }
+    to_manager(json::Writer().set("event", "negotiating"));
+    if (d.str("status") == "connected") {
+        to_session(d);
+    } else {
+        connect_now();
+    }
+}
+
+void Session::connect_now() {
+    to_engine(ToEngine::Control, json::Writer().set("action", "connect_device").set("id", device_).dump());
+    try_at_.reset();
+    try_until_ = now_ + kAttemptWait;
+    connecting_ = false;
+    phase(Phase::Attached);
+}
+
+void Session::try_again() {
+    if (tries_ >= kRetryAfter.size()) { give_up(); return; }
+    const auto after = kRetryAfter[tries_++];
+    try_at_ = now_ + after;
+    try_until_.reset();
+    connecting_ = false;
+    log("the phone is taken again in " + std::to_string(after.count()) + " ms (try " + std::to_string(tries_) + " of " +
+        std::to_string(kRetryAfter.size()) + ")");
+    phase(Phase::Attached);
+}
+
+void Session::give_up() {
+    log("the phone was not taken again after " + std::to_string(kRetryAfter.size()) + " tries: not until it is plugged in again or Connect");
+    to_manager(json::Writer().set("event", "ended").set("why", "transport"));
+    try_at_.reset(), try_until_.reset();
+    why_ = Why::Tries;
+    phase(Phase::Refused);
+}
+
+void Session::gone_away() {
+    to_manager(json::Writer().set("event", "detached"));
+    try_at_.reset(), try_until_.reset(), fresh_until_.reset();
+    absent_ = false;
+    tries_ = 0;
+    why_ = Why::None;
+    phase(Phase::Idle);
+}
+
+void Session::to_session(const json::Value& d) {
+    if (const std::string l = d.str("displayName"); !l.empty()) label_ = l;
+    try_at_.reset(), try_until_.reset();
+    session_since_ = now_;
+    announce_session();
+    phase(Phase::Session);
+    send_car();
+}
+
+void Session::person_connect() {
+    // After the person's End, or after the bridge gave up (Refused for its tries): leave it, and take the phone if it is
+    // listed. A phone not listed now (the engine's reset under way) is said gone; it is taken when it comes back.
+    if (phase_ != Phase::Declined && !(phase_ == Phase::Refused && why_ == Why::Tries)) {
+        if (phase_ == Phase::Idle) to_manager(json::Writer().set("event", "detached"));   // no phone: the manager hears so
+        else log(std::string("connect while ") + word(phase_) + ": nothing to do");
+        return;
+    }
+    log("connect asked");
+    tries_ = 0;
+    why_ = Why::None;
+    if (!listed_) { gone_away(); return; }
+    to_manager(json::Writer().set("event", "attached").set("transport", transport_));
+    to_manager(json::Writer().set("event", "negotiating"));
+    connect_now();
+}
+
+void Session::tick(Clock::time_point now) {
+    now_ = now;
+    switch (phase_) {
+        case Phase::Attached:
+            if (fresh_until_ && now_ >= *fresh_until_) {
+                log("the phone did not come back after the engine's reset");
+                gone_away();
+            } else if (try_at_ && now_ >= *try_at_) {
+                log("try " + std::to_string(tries_) + ": connect_device");
+                connect_now();
+            } else if (try_until_ && now_ >= *try_until_ && !fresh_until_) {
+                log("the try gave no session in time");
+                try_until_.reset();
+                try_again();
+            }
+            return;
+        case Phase::Declined:
+            if (absent_ && now_ - declined_at_ >= kEndGrace) gone_away();   // unplugged: it stayed away past the grace
+            return;
+        default:
             return;
     }
 }
@@ -315,7 +475,11 @@ void Session::engine_control(std::string_view body) {
         if (missing && !credential_missing_) {
             log("the engine has no head unit credential: no session can be made");
             to_manager(json::Writer().set("event", "ended").set("why", "no_credential"));
-            if (phase_ == Phase::Attached) phase(Phase::Refused);
+            if (phase_ == Phase::Attached) {
+                try_at_.reset(), try_until_.reset(), fresh_until_.reset();
+                why_ = Why::NoCredential;
+                phase(Phase::Refused);
+            }
         }
         credential_missing_ = missing;
     }

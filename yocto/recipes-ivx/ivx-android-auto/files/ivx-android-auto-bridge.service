@@ -24,7 +24,8 @@ RuntimeDirectoryPreserve=restart
 UMask=0077
 Restart=always
 RestartSec=2
-TimeoutStopSec=10
+# It ends within 1.5 s of SIGTERM (bridge/README.md, the stop); this is the backstop, not the 90 s default
+TimeoutStopSec=5
 MemoryMax=384M
 MemorySwapMax=0
 CapabilityBoundingSet=

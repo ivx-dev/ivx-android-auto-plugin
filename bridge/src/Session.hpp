@@ -9,6 +9,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <map>
 #include <cstdint>
 #include <optional>
@@ -19,6 +20,22 @@
 #include "Json.hpp"
 
 namespace ivx::bridge {
+
+using Clock = std::chrono::steady_clock;
+
+// The connection's clock (README.md, "The connection's states"):
+// a session that ends by itself, the phone still listed, is taken again after these, one after the other while each try
+// fails; after the last one fails the bridge gives up until the phone is plugged in again or the person asks (Connect)
+inline constexpr std::array<std::chrono::milliseconds, 3> kRetryAfter{std::chrono::seconds(1), std::chrono::seconds(3),
+                                                                      std::chrono::seconds(10)};
+inline constexpr std::chrono::seconds kAttemptWait{10};   // a try that gives no session in this long has failed
+inline constexpr std::chrono::seconds kSessionHeld{60};   // a session that lasted this long starts the tries anew
+// After the person's End the engine resets the phone's USB (disconnect_device): its entry goes and comes back within a
+// few seconds. Within this time from the End, the entry's leaving is not an unplug; an absence still there at its end is.
+inline constexpr std::chrono::seconds kEndGrace{5};
+// A bridge that finds the phone already connected asks the engine for a fresh session (disconnect_device, then
+// connect_device when the phone is listed again); the phone not back in this long is gone
+inline constexpr std::chrono::seconds kFreshWait{10};
 
 enum class Role { Media, Guidance, System, Call, Assistant };
 constexpr std::array<Role, 5> kRoles{Role::Media, Role::Guidance, Role::System, Role::Call, Role::Assistant};
@@ -57,6 +74,9 @@ public:
     static constexpr int64_t kVersion = 1;
 
     explicit Session(Settings s) : settings_(s) {}
+
+    // the clock: the program's loop at each turn, a test's own; what is due (a try, a wait's end) is done here
+    void tick(Clock::time_point now);
 
     // the manager, on the control socket
     void manager_connected();
@@ -97,6 +117,7 @@ public:
 
 private:
     enum class Phase { Idle, Attached, Session, Declined, Refused };
+    enum class Why { None, NoCredential, Tries };   // why Refused
     static size_t index(Role r) { return static_cast<size_t>(r); }
     static const char* word(Phase p);
 
@@ -105,6 +126,13 @@ private:
     void log(std::string line) { log_.push_back(std::move(line)); }
     void phase(Phase p);
     void devices(const json::Value& list);
+    void take(const json::Value& d);                  // a phone found in Idle: attached, and a session asked
+    void connect_now();                               // connect_device for the phone, a try's clock started
+    void try_again();                                 // the phone listed, not connected, and nobody asked so
+    void give_up();
+    void gone_away();                                 // the phone is gone: detached, Idle
+    void to_session(const json::Value& d);
+    void person_connect();
     void announce_session();
     void clear_session();
     bool adopt(const json::Value& command);
@@ -124,6 +152,20 @@ private:
     std::map<Role, std::string> tokens_;
     std::optional<bool> driving_, night_;
     uint64_t touches_dropped_ = 0, commands_dropped_ = 0;
+
+    Clock::time_point now_{};
+    Why why_ = Why::None;
+    bool heard_list_ = false;     // a device list heard from this engine: a connected phone in the first one is from before
+    bool listed_ = false;         // the phone (device_) is in the last list
+    size_t tries_ = 0;            // tries made since the last session that held, or the last plug or Connect
+    std::optional<Clock::time_point> try_at_;      // connect_device due then (Attached)
+    std::optional<Clock::time_point> try_until_;   // the try under way fails then (Attached)
+    bool connecting_ = false;     // the engine said `connecting` for the try under way
+    Clock::time_point session_since_{};
+    Clock::time_point declined_at_{};
+    bool absent_ = false;         // Declined: the phone's entry is gone, and the grace not over
+    bool reset_seen_ = false;     // Declined: the entry has gone since the End (the engine's reset, or an unplug)
+    std::optional<Clock::time_point> fresh_until_;   // Attached: disconnect_device sent for a fresh session, the phone not back yet
 
     struct {
         std::string title, artist;

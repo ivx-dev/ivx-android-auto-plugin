@@ -1,0 +1,6 @@
+# AA-S05: the phone was connected before this bridge was there (a bridge started again mid-session): the first device
+# list it hears has it connected
+- {at: 0,   do: session_start, early: true}
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.1, do: video, file: clip-800x480.h264, seconds: 9}
+- {at: 9.5, do: end}

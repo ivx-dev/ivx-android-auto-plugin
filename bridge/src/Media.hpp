@@ -68,6 +68,7 @@ public:
     // which roles' streams exist and whether the microphone is open; the main thread, after each change
     void apply(const std::array<bool, 5>& open, bool microphone, const std::map<Role, std::string>& tokens);
     void push(Role r, const void* data, size_t size);   // the role's sound; dropped while its stream is closed
+    void stop();   // every stream and the microphone closed, at the end; never waits for a start under way
     uint64_t dropped() const { return dropped_; }
     bool open(Role r) const;
     bool microphone() const;

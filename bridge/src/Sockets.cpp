@@ -17,11 +17,14 @@
 
 namespace ivx::bridge {
 
-Server::~Server() {
+Server::~Server() { close(); }
+
+void Server::close() {
     drop();
     if (listen_ >= 0) {
         ::close(listen_);
         ::unlink(path_.c_str());
+        listen_ = -1;
     }
 }
 

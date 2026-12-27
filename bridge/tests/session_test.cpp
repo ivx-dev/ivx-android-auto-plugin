@@ -41,10 +41,21 @@ struct Fixture : ::testing::Test {
     Session s{Settings{}};
     std::vector<std::string> logs;
 
+    Clock::time_point t0 = Clock::time_point{} + std::chrono::hours(1);
+
     void SetUp() override {
+        s.tick(t0);
         s.manager_connected();
         s.manager_packet(R"({"command":"hello","version":1})");
         s.take_to_manager();
+        s.engine_control(device_list(nullptr));   // the engine's answer to get_devices, before the phone
+    }
+    void at(int ms) { s.tick(t0 + std::chrono::milliseconds(ms)); }
+    std::vector<std::string> actions() {
+        std::vector<std::string> out;
+        for (const auto& e : s.take_to_engine())
+            if (e.type == ToEngine::Control) out.push_back(object(e.body).str("action"));
+        return out;
     }
     void keep_logs() { for (auto& l : s.take_log()) logs.push_back(l); }
     void start_session() {
@@ -197,6 +208,7 @@ TEST_F(Fixture, ended_by_the_person) {
     EXPECT_FALSE(s.role_open(Role::Media));
     s.engine_control(device_list("connected"));   // still there: not taken again
     EXPECT_TRUE(events(s).empty());
+    at(int(std::chrono::milliseconds(kEndGrace).count()));   // the phone unplugged after the engine's reset had time
     s.engine_control(device_list(nullptr));
     EXPECT_EQ(events(s), (std::vector<std::string>{"detached"}));
 }
@@ -420,3 +432,268 @@ TEST(Margins, declared_to_the_phone_when_they_fit) {
     EXPECT_FALSE(s.margins_fit());
 }
 
+
+// ---- the connection's states (README.md): AA-S02 to S05 ----------------------------------------------------------
+
+// S04: a session that ends by itself, the phone still listed (a USB error, the pings), is never Declined: the manager
+// hears ended(phone) and the start again at once, and the bridge sends connect_device after kRetryAfter[0]
+TEST_F(Fixture, a_drop_is_taken_again_not_declined) {
+    start_session();
+    s.take_to_engine();
+    s.engine_control(device_list("available"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"ended", "attached", "negotiating"}));
+    EXPECT_TRUE(actions().empty());
+    at(999);
+    EXPECT_TRUE(actions().empty());
+    at(1000);
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"session"}));
+    EXPECT_TRUE(s.in_session());
+    keep_logs();
+    for (const auto& l : logs) EXPECT_EQ(l.find("declined"), std::string::npos) << l;
+}
+
+// The tries: at 1 s, 3 s and 10 s after each failure (the engine back from connecting to available, or no session in
+// kAttemptWait); after the third the bridge gives up, ended(transport), until a replug or Connect
+TEST_F(Fixture, tries_then_give_up_until_connect_or_a_replug) {
+    start_session();
+    s.take_to_engine();
+    s.engine_control(device_list("available"));          // the drop
+    events(s);
+    at(1000);
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));   // try 1
+    s.engine_control(device_list("connecting"));
+    s.engine_control(device_list("available"));          // it failed
+    at(3999);
+    EXPECT_TRUE(actions().empty());
+    at(4000);
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));   // try 2, 3 s later
+    at(4000 + 9999);
+    EXPECT_TRUE(actions().empty());
+    at(4000 + 10000);                                    // no session in kAttemptWait: failed
+    at(14000 + 10000);
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));   // try 3, 10 s later
+    EXPECT_TRUE(events(s).empty());                      // the manager still hears "starting"
+    s.engine_control(device_list("connecting"));
+    s.engine_control(device_list("available"));          // it failed: no more tries
+    auto m = s.take_to_manager();
+    ASSERT_EQ(m.size(), 1u);
+    EXPECT_EQ(object(m[0]).str("why"), "transport");
+    at(100000);
+    s.engine_control(device_list("available"));
+    EXPECT_TRUE(actions().empty());
+    EXPECT_TRUE(events(s).empty());
+    // the person's Connect: taken again, a new series
+    s.manager_packet(R"({"command":"connect"})");
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"session"}));
+    // given up again, then a replug: detached, and the phone that comes is taken
+    s.engine_control(device_list("available"));
+    for (int i = 0; i < 3; ++i) {
+        at(200000 + i * 20000);
+        s.engine_control(device_list("connecting"));
+        s.engine_control(device_list("available"));
+    }
+    events(s);
+    actions();
+    s.engine_control(device_list(nullptr));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"detached"}));
+    s.engine_control(device_list("available"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));
+}
+
+// A session that held kSessionHeld starts the tries anew: a phone that drops once an hour is never given up on
+TEST_F(Fixture, a_session_that_held_starts_the_tries_anew) {
+    start_session();
+    int t = 0;
+    for (int drop = 0; drop < 5; ++drop) {
+        s.engine_control(device_list("available"));
+        EXPECT_EQ(events(s), (std::vector<std::string>{"ended", "attached", "negotiating"})) << drop;
+        t += 1000;
+        at(t);
+        s.engine_control(device_list("connected"));
+        EXPECT_EQ(events(s), (std::vector<std::string>{"session"})) << drop;
+        t += int(std::chrono::milliseconds(kSessionHeld).count());
+        at(t);
+    }
+}
+
+// ... and one that drops again soon after a try is one more failure: a phone that comes up and falls over again and
+// again is given up on after the third try, not tried for ever
+TEST_F(Fixture, a_session_that_drops_again_soon_is_a_failed_try) {
+    start_session();
+    int t = 0;
+    for (int drop = 0; drop < 3; ++drop) {
+        s.engine_control(device_list("available"));
+        EXPECT_EQ(events(s), (std::vector<std::string>{"ended", "attached", "negotiating"})) << drop;
+        t += 20000;   // the try is due by then
+        at(t);
+        s.engine_control(device_list("connected"));
+        EXPECT_EQ(events(s), (std::vector<std::string>{"session"})) << drop;
+        t += 1000;
+        at(t);
+    }
+    s.engine_control(device_list("available"));
+    const auto m = s.take_to_manager();
+    ASSERT_EQ(m.size(), 2u);
+    EXPECT_EQ(object(m[0]).str("why"), "phone");
+    EXPECT_EQ(object(m[1]).str("why"), "transport");
+}
+
+// S02: after the person's End the engine resets the phone (disconnect_device): its entry goes and comes back within the
+// grace. That is no new phone: Declined stands until the person's Connect, which takes it again without unplugging.
+TEST_F(Fixture, the_persons_end_outlasts_the_engines_reset) {
+    start_session();
+    s.take_to_engine();
+    s.manager_packet(R"({"command":"end","generation":1})");
+    EXPECT_EQ(actions(), (std::vector<std::string>{"disconnect_device"}));
+    s.take_to_manager();
+    at(200);
+    s.engine_control(device_list(nullptr));       // the engine took it off its list
+    at(2500);
+    s.engine_control(device_list("available"));   // the phone back after its USB reset
+    at(10000);
+    s.engine_control(device_list("available"));
+    EXPECT_TRUE(events(s).empty());
+    EXPECT_TRUE(actions().empty());
+    s.manager_packet(R"({"command":"connect"})");
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"session"}));
+    lease(2, "media", "granted");   // the manager's next generation
+    EXPECT_EQ(s.generation(), 2u);
+}
+
+// After the End, a phone the engine connected by itself once it came back is a session (upstream's frontend shows a
+// device listed connected whatever its Disconnect said); a `connected` from before the engine's reset is not
+TEST_F(Fixture, after_the_end_a_phone_the_engine_connected_is_a_session) {
+    start_session();
+    s.manager_packet(R"({"command":"end","generation":1})");
+    s.take_to_manager();
+    s.engine_control(device_list("connected"));   // the old session's word, before the reset
+    EXPECT_TRUE(events(s).empty());
+    s.engine_control(device_list(nullptr));
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"detached", "attached", "negotiating", "session"}));
+    EXPECT_TRUE(s.in_session());
+}
+
+// S03: the unplug after the End: the entry gone at or after the grace is detached at once; gone within it and still gone
+// at its end, detached then. A phone plugged in after is taken.
+TEST_F(Fixture, an_unplug_after_the_end_leaves_declined) {
+    start_session();
+    s.manager_packet(R"({"command":"end","generation":1})");
+    s.take_to_manager();
+    at(7000);
+    s.engine_control(device_list(nullptr));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"detached"}));
+    s.engine_control(device_list("available"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    s.engine_control(device_list("connected"));
+    events(s);
+    at(8000);
+    s.manager_packet(R"({"command":"end","generation":2})");   // the manager's next generation
+    s.take_to_manager();
+    s.engine_control(device_list(nullptr));        // within the grace: perhaps the reset
+    EXPECT_TRUE(events(s).empty());
+    at(8000 + 4999);
+    EXPECT_TRUE(events(s).empty());
+    at(8000 + 5000);                               // still gone: unplugged
+    EXPECT_EQ(events(s), (std::vector<std::string>{"detached"}));
+}
+
+// Connect with the phone not listed (between the engine's reset and its return): detached, and it is taken as it comes
+TEST_F(Fixture, connect_while_the_phone_is_away) {
+    start_session();
+    s.manager_packet(R"({"command":"end","generation":1})");
+    s.take_to_manager();
+    s.take_to_engine();
+    s.engine_control(device_list(nullptr));
+    s.manager_packet(R"({"command":"connect"})");
+    EXPECT_EQ(events(s), (std::vector<std::string>{"detached"}));
+    s.engine_control(device_list("available"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    EXPECT_EQ(actions(), (std::vector<std::string>{"connect_device"}));
+}
+
+// The person's End while the phone is being taken (no session, so no generation): the start is ended and Declined
+TEST_F(Fixture, end_before_the_session) {
+    s.engine_control(device_list("available"));
+    s.take_to_manager();
+    s.take_to_engine();
+    s.manager_packet(R"({"command":"end","generation":3})");   // of no session: dropped
+    EXPECT_TRUE(actions().empty());
+    s.manager_packet(R"({"command":"end"})");
+    EXPECT_EQ(actions(), (std::vector<std::string>{"disconnect_device"}));
+    const auto m = s.take_to_manager();
+    ASSERT_EQ(m.size(), 1u);
+    EXPECT_EQ(object(m[0]).str("why"), "person");
+    s.engine_control(device_list("connected"));   // not taken
+    EXPECT_TRUE(events(s).empty());
+}
+
+// A manager that connects again hears the person's End and the giving up, not "plug in your phone"
+TEST_F(Fixture, a_new_manager_hears_declined) {
+    start_session();
+    s.manager_packet(R"({"command":"end","generation":1})");
+    s.take_to_manager();
+    s.manager_gone();
+    s.manager_connected();
+    const auto m = s.take_to_manager();
+    ASSERT_EQ(m.size(), 3u);
+    EXPECT_EQ(object(m[1]).str("event"), "attached");
+    EXPECT_EQ(object(m[2]).str("why"), "person");
+}
+
+// S05: the bridge started again mid-session: the first device list it hears has the phone connected. It missed the video's
+// codec configuration, so it asks the engine for a fresh session (disconnect_device, connect_device when the phone is
+// listed again) and announces the session only then.
+TEST(Fresh, a_new_bridge_asks_a_fresh_session) {
+    Session s{Settings{}};
+    const auto t0 = Clock::time_point{} + std::chrono::hours(1);
+    s.tick(t0);
+    s.manager_connected();
+    s.manager_packet(R"({"command":"hello","version":1})");
+    s.take_to_manager();
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"attached", "negotiating"}));
+    auto e = s.take_to_engine();
+    ASSERT_EQ(e.size(), 1u);
+    EXPECT_EQ(object(e[0].body).str("action"), "disconnect_device");
+    EXPECT_FALSE(s.in_session());
+    s.engine_control(device_list("connected"));   // a list from before the reset: not the new session
+    EXPECT_TRUE(events(s).empty());
+    s.engine_control(device_list(nullptr));       // the reset
+    s.tick(t0 + std::chrono::seconds(2));
+    s.engine_control(device_list("available"));   // back
+    e = s.take_to_engine();
+    ASSERT_EQ(e.size(), 1u);
+    EXPECT_EQ(object(e[0].body).str("action"), "connect_device");
+    s.engine_control(device_list("connected"));
+    EXPECT_EQ(events(s), (std::vector<std::string>{"session"}));
+    EXPECT_TRUE(s.in_session());
+    // and when the phone does not come back: gone
+    Session t{Settings{}};
+    t.tick(t0);
+    t.manager_connected();
+    t.manager_packet(R"({"command":"hello","version":1})");
+    t.engine_control(device_list("connected"));
+    t.engine_control(device_list(nullptr));
+    t.take_to_manager();
+    t.tick(t0 + kFreshWait);
+    EXPECT_EQ(events(t), (std::vector<std::string>{"detached"}));
+    // a connected phone in a later list is a session at once (the engine connected it itself)
+    Session u{Settings{}};
+    u.tick(t0);
+    u.manager_connected();
+    u.manager_packet(R"({"command":"hello","version":1})");
+    u.engine_control(device_list(nullptr));
+    u.take_to_manager();
+    u.engine_control(device_list("connected"));
+    EXPECT_EQ(events(u), (std::vector<std::string>{"attached", "negotiating", "session"}));
+}

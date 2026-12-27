@@ -15,6 +15,7 @@ import json
 import os
 import pwd
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -642,6 +643,132 @@ def frames_cropped_to_the_margins_and_touch_inside(args):
         check(len(got) == 2, "%d touches reached the engine" % len(got))
         check(abs(got[0]["x"] - 0.5) < 1e-3 and abs(got[0]["y"] - 0.5) < 1e-3, "the middle at %r" % got[0])
         check(abs(got[1]["x"]) < 1e-3 and abs(got[1]["y"] - 160 / 720) < 1e-3, "the top left at %r" % got[1])
+    finally:
+        w.close()
+
+
+# ---- the connection's states (README.md): AA-S02, S04, S05, and the stop -------------------------------------------
+
+def frames_of(v, generation):
+    return [h for _, h, _ in v.frames if h["generation"] == generation]
+
+
+def engine_controls(w):
+    return [e.get("action") for e in w.standin_events() if e.get("event") == "control_received" and e.get("action") != "get_devices"
+            and e.get("action") != "get_credential"]
+
+
+@case
+def a_drop_is_taken_again(args):
+    """AA-S04: the session ends by itself with the phone still listed: ended(phone), never declined; connect_device after
+    1 s, a new session, and the next generation's picture (the phone's new codec configuration decoded)."""
+    w = World(args, "drop.yaml")
+    try:
+        m = Manager(w.control)
+        v = View(w.framesock)
+        session(m)
+        m.send(command="present", generation=1, shown="full", frames=True, width=800, height=480)
+        v.pump(1.0)
+        check(frames_of(v, 1), "no frames before the drop")
+        e = m.wait(4.0, event="ended")
+        check(e is not None and e.get("why") == "phone", "ended: %r" % e)
+        dropped = time.monotonic()
+        mark = [x for _, x in m.events].index(e)
+        first = len(m.named("session"))
+        end = time.monotonic() + 4.0
+        while len(m.named("session")) == first and time.monotonic() < end:
+            m.pump(0.05)
+        took = time.monotonic() - dropped
+        check(len(m.named("session")) == first + 1, "no session after the drop")
+        check(0.8 < took < 3.0, "the session came back after %.1f s" % took)
+        after = [x.get("event") for _, x in m.events][mark:]
+        check(after == ["ended", "attached", "negotiating", "session"], "after the drop the manager heard %r" % after)
+        m.send(command="present", generation=2, shown="full", frames=True, width=800, height=480)
+        v.pump(1.5)
+        check(len(frames_of(v, 2)) >= 10, "only %d frames of the second session" % len(frames_of(v, 2)))
+        text = w.bridge_text()
+        check("declined" not in text, "declined after a drop: %r" % text[-600:])
+        check(engine_controls(w) == ["connect_device"], "the engine was told %r" % engine_controls(w))
+    finally:
+        w.close()
+
+
+@case
+def the_persons_end_then_connect(args):
+    """AA-S02: the person's End: disconnect_device; the engine's reset takes the phone off the list and back, which takes
+    nothing; the manager's connect makes a new session, with the next generation's picture, without unplugging."""
+    w = World(args, "end-connect.yaml")
+    try:
+        m = Manager(w.control)
+        v = View(w.framesock)
+        session(m)
+        m.send(command="present", generation=1, shown="full", frames=True, width=800, height=480)
+        v.pump(1.0)
+        m.send(command="end", generation=1)
+        check(m.wait(2.0, event="ended", why="person") is not None, "no ended(person)")
+        m.events.clear()
+        m.pump(3.0)
+        check(not m.events, "after the End the manager heard %r" % [e for _, e in m.events])
+        ev = [e.get("event") for e in w.standin_events()]
+        check("phone_back" in ev, "the stand-in's phone did not come back after its reset")
+        check(engine_controls(w) == ["disconnect_device"], "the engine was told %r" % engine_controls(w))
+        mark = len(v.frames)
+        m.send(command="connect")
+        session(m, 4.0)
+        check(m.named("attached"), "no attached after connect")
+        m.send(command="present", generation=2, shown="full", frames=True, width=800, height=480)
+        v.pump(1.5)
+        new = [h for _, h, _ in v.frames[mark:]]
+        check(len(new) >= 10 and all(h["generation"] == 2 for h in new), "frames after connect: %d" % len(new))
+        check(engine_controls(w) == ["disconnect_device", "connect_device"], "the engine was told %r" % engine_controls(w))
+    finally:
+        w.close()
+
+
+@case
+def a_new_bridge_asks_a_fresh_session(args):
+    """AA-S05: the phone connected before the bridge (the first list has it connected): the bridge asks the engine for a
+    fresh session (disconnect_device, then connect_device when it is listed again) and the picture comes, generation 1."""
+    w = World(args, "fresh.yaml")
+    try:
+        m = Manager(w.control)
+        v = View(w.framesock)
+        session(m, 8.0)
+        m.send(command="present", generation=1, shown="full", frames=True, width=800, height=480)
+        v.pump(1.5)
+        check(len(frames_of(v, 1)) >= 10, "only %d frames of the fresh session" % len(frames_of(v, 1)))
+        check(len(m.named("session")) == 1, "sessions %r" % m.named("session"))
+        check(engine_controls(w) == ["disconnect_device", "connect_device"], "the engine was told %r" % engine_controls(w))
+        starts = [e.get("session") for e in w.standin_events() if e.get("event") == "video_start"]
+        check(starts and starts[-1] >= 2, "the phone's video was not started anew: %r" % starts)
+    finally:
+        w.close()
+
+
+@case
+def sigterm_ends_it_quickly(args):
+    """SIGTERM (systemd's stop) in a session with streams open, unlinked in a PipeWire with no session manager: the bridge
+    ends with 0 within 3 s, says so, and the manager sees its socket close."""
+    w = World(args, "sound.yaml", pipewire=True)
+    try:
+        m = Manager(w.control)
+        session(m)
+        for role in ("media", "call", "system"):
+            m.send(command="lease", generation=1, role=role, lease="granted")
+        w.wait_nodes(["call", "media", "microphone", "system"])
+        time.sleep(0.5)
+        start = time.monotonic()
+        w.bridge.send_signal(signal.SIGTERM)
+        try:
+            code = w.bridge.wait(10)
+        except subprocess.TimeoutExpired:
+            code = None
+        took = time.monotonic() - start
+        check(code == 0, "the bridge ended with %r after %.1f s" % (code, took))
+        check(took < 3.0, "the bridge took %.1f s to end" % took)
+        check("stopped by SIGTERM" in w.bridge_text(), "no word of the signal: %r" % w.bridge_text()[-400:])
+        m.pump(0.5)
+        check(m.closed, "the control socket stayed open")
     finally:
         w.close()
 

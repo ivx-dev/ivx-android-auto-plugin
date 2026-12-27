@@ -27,6 +27,7 @@ public:
     std::optional<std::string> receive();  // the peer is readable: a packet, or none when it has gone (closed here)
     bool send(const std::string& packet);  // false when the peer has gone or is full
     void drop();                           // closes the peer
+    void close();                          // the peer and the listening socket, whose path goes
 
 protected:
     virtual bool admitted(int /*fd*/) { return true; }

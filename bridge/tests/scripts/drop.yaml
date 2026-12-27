@@ -1,0 +1,6 @@
+# AA-S04: the session ends by itself (a USB error, the pings), the phone stays listed: the bridge takes it again
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.3, do: session_start}
+- {at: 0.4, do: video, file: clip-800x480.h264, seconds: 9}
+- {at: 2.5, do: drop}
+- {at: 9.5, do: end}

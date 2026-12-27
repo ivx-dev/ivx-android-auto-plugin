@@ -82,6 +82,32 @@ CONTROLS = {
                           UNIT, "Fixture.the_configuration_offers_the_status_and_two_keys"),
     "car_with_a_position": (S, 'R"("}, "night_mode": {"enabled": )"', 'R"("}, "location": {"latitude": 1}, "night_mode": {"enabled": )"',
                             UNIT, "Fixture.the_car_at_each_session_and_never_a_position"),
+    # The connection's states (README.md): AA-S02 to S05, and the stop
+    "declined_after_a_drop": (S, "                try_again();\n            }\n            return;\n        case Phase::Declined:\n            // The entry's",
+                              "                phase(Phase::Declined);\n            }\n            return;\n        case Phase::Declined:\n            // The entry's",
+                              E2E, "a_drop_is_taken_again"),
+    "tries_never_end": (S, "    if (tries_ >= kRetryAfter.size()) { give_up(); return; }\n", "    if (tries_ >= kRetryAfter.size()) tries_ = 0;\n",
+                        UNIT, "Fixture.tries_then_give_up_until_connect_or_a_replug"),
+    "a_flapping_session_tried_for_ever": (S, "        if (now_ - session_since_ >= kSessionHeld) tries_ = 0;", "        tries_ = 0;",
+                                          UNIT, "Fixture.a_session_that_drops_again_soon_is_a_failed_try"),
+    "a_held_session_still_counted": (S, "        if (now_ - session_since_ >= kSessionHeld) tries_ = 0;", "        (void)session_since_;",
+                                     UNIT, "Fixture.a_session_that_held_starts_the_tries_anew"),
+    "the_reset_is_an_unplug": (S, "                if (now_ - declined_at_ >= kEndGrace) gone_away();\n                else absent_ = true;",
+                               "                gone_away();", E2E, "the_persons_end_then_connect"),
+    "an_unplug_in_the_grace_kept": (S, "            if (absent_ && now_ - declined_at_ >= kEndGrace) gone_away();", "            (void)absent_;",
+                                    UNIT, "Fixture.an_unplug_after_the_end_leaves_declined"),
+    "connect_not_heard": (S, "    if (name == \"connect\") {   // the person asks for Android Auto again, the phone still plugged in (no generation: no session)\n        person_connect();",
+                          "    if (name == \"connect\") {\n        ++commands_dropped_;", E2E, "the_persons_end_then_connect"),
+    "a_live_session_kept_declined": (S, "            if (status == \"connected\" && reset_seen_) {", "            if (false) {",
+                                     UNIT, "Fixture.after_the_end_a_phone_the_engine_connected_is_a_session"),
+    "no_fresh_session": (S, "            if (first && pick->str(\"status\") == \"connected\" && !credential_missing_) {",
+                         "            if (false) {", E2E, "a_new_bridge_asks_a_fresh_session"),
+    "end_before_the_session_dropped": (S, "        if (phase_ != Phase::Attached) { ++commands_dropped_;", "        if (true) { ++commands_dropped_;",
+                                       UNIT, "Fixture.end_before_the_session"),
+    "sigterm_not_caught": (M, "    std::signal(SIGTERM, stop_signal);\n", "", E2E, "sigterm_ends_it_quickly"),
+    # the watchdog gone, and the orderly part stalled as a PipeWire wait stalled it on the bench: the stop is not cut
+    "no_cut_for_a_stalled_stop": (M, "        std::_Exit(code);\n    }).detach();", "        (void)code;\n    }).detach();\n    std::this_thread::sleep_for(std::chrono::seconds(4));",
+                                      E2E, "sigterm_ends_it_quickly"),
 }
 
 
