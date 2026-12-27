@@ -23,6 +23,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <iostream>
 #include <mutex>
@@ -95,7 +96,14 @@ struct Options {
     std::string frames = "/run/ivx-plugins/android-auto/frames.sock";
     std::string frames_group = "ivx-projection";   // the frame socket's group: the System UI's, not the whole plugin's
     std::string view_user = "agl-driver";          // the one user whose view is taken on it: the System UI's (its unit's User=)
-    Settings settings;
+    // touch in the whole video unless IVX_AA_TOUCH says picture: a marketplace update brings no unit, and the unit of
+    // 0.1.4 passes no --touch (it loads /etc/ivx/android-auto.env, where the bench may set it); --touch, given, wins
+    Settings settings = [] {
+        Settings s;
+        const char* t = std::getenv("IVX_AA_TOUCH");
+        s.touch_video = !(t && std::string(t) == "picture");
+        return s;
+    }();
     std::string decoder = "avdec_h264";
     std::string convert = "videoconvert ! video/x-raw,format=BGRx";
     std::string audio_sink = "pw-play";
