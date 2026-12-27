@@ -1,0 +1,14 @@
+IVX engine patch 0013: names the transport's patch 0004 (engine/patches/transport): the memory between the engine and its frontend is
+for their user alone.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -59,6 +59,7 @@
+         "//third_party:transport_patches/0001-ivx-message-types.patch",
+         "//third_party:transport_patches/0002-shm-name-from-env.patch",
+         "//third_party:transport_patches/0003-key-type.patch",
++        "//third_party:transport_patches/0004-memory-of-its-user.patch",
+     ],
+     patch_strip = 1,
+ )

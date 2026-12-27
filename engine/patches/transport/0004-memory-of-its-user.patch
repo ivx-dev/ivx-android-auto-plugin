@@ -1,0 +1,28 @@
+IVX patch 0004 of OpenAutoTransport v0.0.28 (GPL-3.0, as the module): the shared memory is for its maker's user alone (0600).
+Applied by Bazel (git_override patches, -p1) after 0001 to 0003, through engine patch 0013. Why: Boost's default is 0644, set after the
+process's umask, and the phone's picture, its sound and the car's microphone go through it: every process of the car could read them.
+
+diff --git a/shared_memory/duplex_shm_transport.cpp b/shared_memory/duplex_shm_transport.cpp
+index b9bfaa9..b67ed8a 100644
+--- a/shared_memory/duplex_shm_transport.cpp
++++ b/shared_memory/duplex_shm_transport.cpp
+@@ -19,6 +19,7 @@
+ #include "duplex_shm_transport.hpp"
+ 
+ #include <boost/interprocess/managed_shared_memory.hpp>
++#include <boost/interprocess/permissions.hpp>
+ #include <boost/interprocess/shared_memory_object.hpp>
+ #include <cstring>
+ #include <memory>
+@@ -219,9 +220,9 @@ struct ShmFixedSlotDuplexTransport::Impl {
+                 bip::shared_memory_object::remove(b2a.c_str());
+             }
+             seg_tx = std::make_unique<bip::managed_shared_memory>(
+-                bip::create_only, a2b.c_str(), alloc_bytes(sSize * sCount));
++                bip::create_only, a2b.c_str(), alloc_bytes(sSize * sCount), nullptr, bip::permissions(0600));
+             seg_rx = std::make_unique<bip::managed_shared_memory>(
+-                bip::create_only, b2a.c_str(), alloc_bytes(sSize * sCount));
++                bip::create_only, b2a.c_str(), alloc_bytes(sSize * sCount), nullptr, bip::permissions(0600));
+             tx = create_region(*seg_tx, slotSize, slotCount);
+             rx = create_region(*seg_rx, slotSize, slotCount);
+             // Set A side poll interval in both headers (duplication)
