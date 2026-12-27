@@ -62,7 +62,7 @@ AudioFormat format_of(Role r);
 class Audio {
 public:
     using Microphone = std::function<void(const void*, size_t)>;
-    // sink and source: pipewiresink and pipewiresrc, or an element of the test's
+    // sink and source: pw-play and pw-record (a process of its own for each stream), or a GStreamer element (the tests)
     Audio(std::string sink, std::string source, Microphone mic);
     ~Audio();
     // which roles' streams exist and whether the microphone is open; the main thread, after each change

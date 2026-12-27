@@ -2,7 +2,7 @@
 # process, the manager, is Apache-2.0 and links nothing of the engine's.
 name: android-auto
 id: 29                     # ivx manifests/addresses.yaml
-version: 0.1.4
+version: 0.1.5
 category: phone
 description: the phone's Android Auto on the car's screen, by cable; its sound through the car's audio service
 targets: [ivx]

@@ -433,6 +433,12 @@ TEST(Margins, declared_to_the_phone_when_they_fit) {
     ASSERT_NE(touch, nullptr);
     EXPECT_EQ(touch->whole_number("width"), 1280);
     EXPECT_EQ(touch->whole_number("height"), 400);
+    // switched to the whole video: the touchscreen is the video's size
+    s.touch_video = true;
+    const auto v = object(configuration(s));
+    for (const auto& ch : v.get("channels")->items)
+        if (ch.whole_number("id").value_or(-1) == 8) EXPECT_EQ(ch.get("input_source_service")->get("touchscreen")->items.at(0).whole_number("height"), 720);
+    s.touch_video = false;
     s.height_margin = 321;   // half on each side
     EXPECT_FALSE(s.margins_fit());
     s.height_margin = 720;   // nothing left

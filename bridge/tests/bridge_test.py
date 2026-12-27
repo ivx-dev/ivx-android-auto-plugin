@@ -178,7 +178,7 @@ class View:
 
 
 class World:
-    def __init__(self, args, script, pipewire=False, video="800x480", standin_env=None, microphone=None, view_user=None, margins=None):
+    def __init__(self, args, script, pipewire=False, video="800x480", standin_env=None, microphone=None, view_user=None, margins=None, sink_args=None):
         self.args = args
         self.dir = tempfile.mkdtemp(prefix="ivx-prj-", dir="/tmp")   # a unix socket's path must stay short
         self.name = "ivx_prj_bridge_test_%d_%d" % (os.getpid(), int(time.monotonic() * 1000) % 100000)
@@ -203,6 +203,8 @@ class World:
         self.framesock = os.path.join(self.dir, "frames.sock")
         sink = ["--audio-sink", "pipewiresink", "--audio-source", "pipewiresrc"] if pipewire else \
                ["--audio-sink", "fakesink", "--audio-source", microphone or "audiotestsrc is-live=true wave=silence"]
+        if sink_args:
+            sink = sink_args(self.dir)
         self.bridge_log = os.path.join(self.dir, "bridge.log")
         # The frame socket's group: one of the test's user other than its own, so that giving it is seen; its view's user
         self.group = grp.getgrgid(GROUP).gr_name
@@ -412,6 +414,58 @@ def a_role_stream_by_its_lease(args):
         # the microphone's capture opens with the call and the assistant: a Call as well
         check(sorted(w.nodes()) == [("assistant", "Call"), ("call", "Call"), ("guidance", "Navigation"), ("microphone", "Call"), ("system", "System")],
               "the streams' media.role: %r" % w.nodes())
+    finally:
+        w.close()
+
+
+@case
+def a_role_stream_by_its_process(args):
+    """With pw-play and pw-record, each stream is a process of its own: started with its role's format, media.role and
+    properties when its lease is held, its sound on its stdin, and ended when the lease is lost; the microphone's too.
+    A stand-in program here (the host's PipeWire may have no raw mode)."""
+    def fakes(d):
+        procs = os.path.join(d, "procs")
+        os.makedirs(procs)
+        for name in ("pw-play", "pw-record"):
+            path = os.path.join(d, name)
+            with open(path, "w") as f:
+                f.write('#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/$$.args"\n' % procs +
+                        ('exec cat > "%s/$$.pcm"\n' % procs if name == "pw-play" else 'exec sleep 600\n'))
+            os.chmod(path, 0o755)
+        return ["--audio-sink", os.path.join(d, "pw-play"), "--audio-source", os.path.join(d, "pw-record")]
+    w = World(args, "sound.yaml", sink_args=fakes)
+    procs = os.path.join(w.dir, "procs")
+    def alive():
+        out = {}
+        for f in os.listdir(procs):
+            if f.endswith(".args") and os.path.exists("/proc/" + f[:-5]):
+                with open("/proc/%s/stat" % f[:-5]) as s:
+                    if s.read().split(") ")[1][0] == "Z":
+                        continue
+                a = open(os.path.join(procs, f)).read().split("\n")
+                out[a[a.index("--media-role") + 1] + " " + [x for x in a if x.startswith("{")][0].split('node.name = "')[1].split('"')[0]] = a
+        return out
+    def wait(want, within=5.0):
+        end = time.time() + within
+        while time.time() < end and sorted(alive()) != want:
+            time.sleep(0.1)
+        return sorted(alive())
+    try:
+        m = Manager(w.control)
+        session(m)
+        time.sleep(1.0)
+        check(wait([], 0.5) == [], "a process without a lease: %r" % alive())
+        m.send(command="lease", generation=1, role="media", lease="granted")
+        check(wait(["Music ivx-prj-media"]) == ["Music ivx-prj-media"], "the media lease: %r" % alive())
+        a = alive()["Music ivx-prj-media"]
+        check("--raw" in a and a[a.index("--rate") + 1] == "48000" and a[a.index("--channels") + 1] == "2" and a[-2] == "-",
+              "media's process asked %r" % a)
+        m.send(command="lease", generation=1, role="assistant", lease="granted")
+        check(wait(["Call ivx-prj-assistant", "Call ivx-prj-microphone", "Music ivx-prj-media"]) ==
+              ["Call ivx-prj-assistant", "Call ivx-prj-microphone", "Music ivx-prj-media"], "the assistant and its microphone: %r" % alive())
+        m.send(command="lease", generation=1, role="media", lease="lost")
+        m.send(command="lease", generation=1, role="assistant", lease="lost")
+        check(wait([]) == [], "processes after the leases were lost: %r" % alive())
     finally:
         w.close()
 

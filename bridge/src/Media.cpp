@@ -7,7 +7,16 @@
 #include <gst/gst.h>
 #include <gst/video/video.h>
 
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 namespace ivx::bridge {
 
@@ -148,18 +157,82 @@ void properties(GstElement* e, const char* role_word, const char* role, const st
     gst_structure_free(p);
 }
 
+// A stream of its own process (pw-play or pw-record, raw from or to a pipe): PipeWire's sink and source of GStreamer
+// left the bridge's client hung at a stream's close, and the hung client kept the car's whole graph from running (the
+// bench, 27 Dec: radio played, Android Auto started and stopped, no radio since). A process is closed by its end: the
+// daemon sees its client gone, which never waits on the bridge (the bridge killed, the car's sound came back).
+struct Proc {
+    pid_t pid = -1;
+    int fd = -1;
+};
+
+bool by_process(const std::string& element) {
+    const auto ends = [&](const char* s) { const size_t n = std::strlen(s); return element.size() >= n && element.compare(element.size() - n, n, s) == 0; };
+    return ends("pw-play") || ends("pw-record");
+}
+
+// SPA JSON of a stream's properties, as properties() sets them on GStreamer's element
+std::string spa_properties(const char* role_word, const std::string& token) {
+    std::string p = std::string("{ application.name = \"ivx-prj-bridge\" node.name = \"ivx-prj-") + role_word + "\" ivx.prj.role = \"" + role_word + "\"";
+    if (!token.empty()) p += " ivx.aud.stream = \"" + token + "\"";
+    return p + " }";
+}
+
+// The program with its argv, its stdin (play) or stdout (record) a pipe; the bridge keeps the other end, not blocking.
+// It dies with the bridge (PR_SET_PDEATHSIG).
+Proc spawn(const std::vector<std::string>& args, bool play) {
+    int p[2];
+    if (::pipe2(p, O_CLOEXEC) != 0) return {};
+    std::vector<char*> argv;
+    for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+    argv.push_back(nullptr);
+    const pid_t pid = ::fork();
+    if (pid == 0) {   // only what is safe between fork and exec
+        ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+        ::dup2(play ? p[0] : p[1], play ? 0 : 1);
+        ::execvp(argv[0], argv.data());
+        ::_exit(127);
+    }
+    ::close(play ? p[0] : p[1]);
+    const int mine = play ? p[1] : p[0];
+    if (pid < 0) { ::close(mine); return {}; }
+    if (play) {
+        ::fcntl(mine, F_SETFL, ::fcntl(mine, F_GETFL) | O_NONBLOCK);
+        ::fcntl(mine, F_SETPIPE_SZ, 16384);   // a little sound waiting, never seconds of it
+    }
+    return {pid, mine};
+}
+
+// Ended off the caller's thread: asked to end, then killed if it has not within half a second, and reaped
+void finish(Proc p) {
+    if (p.fd >= 0) ::close(p.fd);
+    if (p.pid <= 0) return;
+    ::kill(p.pid, SIGTERM);
+    std::thread([pid = p.pid] {
+        for (int i = 0; i < 10; ++i) {
+            if (::waitpid(pid, nullptr, WNOHANG) == pid) return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        ::kill(pid, SIGKILL);
+        ::waitpid(pid, nullptr, 0);
+    }).detach();
+}
+
 }  // namespace
 
 struct Audio::Capture {
     std::atomic<bool> stop{false};
+    std::atomic<pid_t> pid{-1};   // the microphone's process, by_process
 };
 
 struct Audio::Stream {
     GstElement* pipeline = nullptr;
     GstElement* src = nullptr;    // the role's appsrc
+    Proc proc;                    // or its process
     std::atomic<bool> ready{false};   // its start is done: its sound is taken
 
     ~Stream() {
+        finish(proc);
         if (pipeline) gst_element_set_state(pipeline, GST_STATE_NULL);
         if (src) gst_object_unref(src);
         if (pipeline) gst_object_unref(pipeline);
@@ -191,6 +264,17 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         }
         if (s) continue;
         const AudioFormat f = format_of(r);
+        const auto t = tokens.find(r);
+        const std::string token = t == tokens.end() ? std::string() : t->second;
+        if (by_process(sink_)) {
+            auto n = std::make_shared<Stream>();
+            n->proc = spawn({sink_, "--raw", "--rate", std::to_string(f.rate), "--channels", std::to_string(f.channels), "--format", "s16",
+                             "--media-role", media_role(r), "-P", spa_properties(word(r), token), "-"}, true);
+            if (n->proc.pid <= 0) continue;
+            n->ready = true;
+            s = n;
+            continue;
+        }
         std::string error;
         // Never mixed here: each role is a stream of its own, and the audio service's policy places it (§6.4)
         const std::string d = "appsrc name=src is-live=true do-timestamp=true format=time caps=audio/x-raw,format=S16LE,layout=interleaved,rate=" +
@@ -202,8 +286,7 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         if (!n->pipeline) continue;
         n->src = child(n->pipeline, "src");
         GstElement* out = child(n->pipeline, "out");
-        const auto t = tokens.find(r);
-        properties(out, word(r), media_role(r), t == tokens.end() ? std::string() : t->second);
+        properties(out, word(r), media_role(r), token);
         if (out) gst_object_unref(out);
         g_object_set(n->src, "max-bytes", static_cast<guint64>(1 << 20), "block", FALSE, nullptr);
         s = n;
@@ -214,13 +297,32 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         }).detach();
     }
     if (!microphone) {
-        if (capture_) capture_->stop = true;
+        if (capture_) {
+            capture_->stop = true;
+            if (const pid_t pid = capture_->pid.load(); pid > 0) ::kill(pid, SIGTERM);   // its reader sees the end and reaps it
+        }
         capture_.reset();
         return;
     }
     if (capture_) return;
     auto c = std::make_shared<Capture>();
     capture_ = c;
+    if (by_process(source_)) {
+        Proc p = spawn({source_, "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--media-role", "Call", "-P",
+                        spa_properties("microphone", {}), "-"}, false);
+        if (p.pid <= 0) return;
+        c->pid = p.pid;
+        std::thread([c, p, mic = mic_] {
+            std::vector<char> buf(3200);   // 100 ms
+            for (;;) {
+                const ssize_t n = ::read(p.fd, buf.data(), buf.size());
+                if (n <= 0) break;
+                if (!c->stop) mic(buf.data(), static_cast<size_t>(n));
+            }
+            finish(p);
+        }).detach();
+        return;
+    }
     const std::string d = source_ + " name=in ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,layout=interleaved,rate=16000,channels=1 ! "
                                     "appsink name=sink sync=false max-buffers=50 drop=true";
     std::thread([c, d, mic = mic_] {
@@ -252,7 +354,12 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
 void Audio::push(Role r, const void* data, size_t size) {
     std::lock_guard lk(mu_);
     auto& s = streams_[static_cast<size_t>(r)];
-    if (!s || !s->src || !s->ready || !size) { ++dropped_; return; }
+    if (!s || !s->ready || !size) { ++dropped_; return; }
+    if (s->proc.fd >= 0) {   // not waited for: a full pipe loses the sound
+        if (::write(s->proc.fd, data, size) != static_cast<ssize_t>(size)) ++dropped_;
+        return;
+    }
+    if (!s->src) { ++dropped_; return; }
     GstBuffer* b = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(b, 0, data, size);
     gst_app_src_push_buffer(GST_APP_SRC(s->src), b);

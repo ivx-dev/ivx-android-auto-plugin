@@ -4,7 +4,7 @@
 // the manager (../apps/AndroidAutoPlugin/BRIDGE.md); the frame socket to the view (FRAMES.md); each role's sound to
 // PipeWire.
 //
-//   ivx-prj-bridge [--control PATH] [--frames PATH] [--frames-group GROUP] [--view-user USER] [--video WxH] [--margins WxH]
+//   ivx-prj-bridge [--control PATH] [--frames PATH] [--frames-group GROUP] [--view-user USER] [--video WxH] [--margins WxH] [--touch picture|video]
 //                  [--decoder ELEMENT] [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
 //
 // The transport's shared memory is IVX_AA_TRANSPORT_NAME's (transport patch 0002), as the engine's. When the engine's
@@ -98,8 +98,8 @@ struct Options {
     Settings settings;
     std::string decoder = "avdec_h264";
     std::string convert = "videoconvert ! video/x-raw,format=BGRx";
-    std::string audio_sink = "pipewiresink";
-    std::string audio_source = "pipewiresrc";
+    std::string audio_sink = "pw-play";
+    std::string audio_source = "pw-record";
     int heartbeat_loss_ms = 2000;
 };
 
@@ -116,6 +116,10 @@ bool options(int argc, char** argv, Options& o) {
             if (std::sscanf(v.c_str(), "%ux%u", &o.settings.width_margin, &o.settings.height_margin) != 2) return false;
         }
         else if (a == "--decoder") o.decoder = v;
+        else if (a == "--touch") {
+            if (v != "picture" && v != "video") return false;
+            o.settings.touch_video = v == "video";
+        }
         else if (a == "--convert") o.convert = v;
         else if (a == "--audio-sink") o.audio_sink = v;
         else if (a == "--audio-source") o.audio_source = v;
@@ -250,7 +254,8 @@ int main(int argc, char** argv) {
     };
 
     say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", margins " +
-        std::to_string(o.settings.width_margin) + "x" + std::to_string(o.settings.height_margin) + ", decoder " + o.decoder);
+        std::to_string(o.settings.width_margin) + "x" + std::to_string(o.settings.height_margin) + ", touch " +
+        (o.settings.touch_video ? "video" : "picture") + ", decoder " + o.decoder);
     std::optional<Clock::time_point> heartbeat;
     // The device list asked again every 10 s, as upstream's reference frontend does while its device panel is open: a
     // change whose notice was missed is seen all the same. A list that says the same changes nothing.

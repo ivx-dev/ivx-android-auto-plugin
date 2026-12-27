@@ -56,8 +56,8 @@ std::string configuration(const Settings& s) {
            R"(}], "available_while_in_call": true}}, )" +
            R"({"id": 9, "media_source_service": {"available_type": "MEDIA_CODEC_AUDIO_PCM", "audio_config": {)" + pcm16 + "}}}, " +
            R"({"id": 1, "sensor_source_service": {"sensors": [{"sensor_type": "SENSOR_DRIVING_STATUS_DATA"}, {"sensor_type": "SENSOR_NIGHT_MODE"}]}}, )" +
-           R"({"id": 8, "input_source_service": {"touchscreen": [{"width": )" + std::to_string(s.width - s.width_margin) + R"(, "height": )" +
-           std::to_string(s.height - s.height_margin) + R"(}], "keycodes_supported": [126, 127]}}, )" +   // media play and pause (0012, D3)
+           R"({"id": 8, "input_source_service": {"touchscreen": [{"width": )" + std::to_string(s.touch_width()) + R"(, "height": )" +
+           std::to_string(s.touch_height()) + R"(}], "keycodes_supported": [126, 127]}}, )" +   // media play and pause (0012, D3)
            R"({"id": 10, "bluetooth_service": {"car_address": "", "supported_pairing_methods": ["BLUETOOTH_PAIRING_UNAVAILABLE"]}}, )" +
            sink(4, "AUDIO_STREAM_MEDIA", R"("sampling_rate": 48000, "number_of_bits": 16, "number_of_channels": 2)") + ", " +
            sink(6, "AUDIO_STREAM_SYSTEM_AUDIO", pcm16) + ", " + sink(5, "AUDIO_STREAM_GUIDANCE", pcm16) + ", " +
@@ -608,10 +608,14 @@ std::optional<Touch> Session::view_touch(std::string_view packet) {
     // From the view's size, which spans the picture it shows (the video less its margins, FRAMES.md crop), to 0..1 of
     // that same picture: the touchscreen offered to the phone is the picture's size, not the video's (0.1.4: with the
     // video's size and the margin's offset the phone took a tap only sometimes, at the wrong height; the bench, 27 Dec)
-    const auto norm = [](double v, uint32_t view) { return static_cast<float>(std::clamp(v / static_cast<double>(view), 0.0, 1.0)); };
+    const bool video = settings_.touch_video;
+    const auto norm = [video](double v, uint32_t view, uint32_t size, uint32_t margin) {
+        const double in = std::clamp(v / static_cast<double>(view), 0.0, 1.0);   // 0..1 of the picture
+        return static_cast<float>(video ? (in * (size - margin) + margin / 2.0) / size : in);
+    };
     Touch out;
-    out.x = norm(x->number, view_w_);
-    out.y = norm(y->number, view_h_);
+    out.x = norm(x->number, view_w_, settings_.width, settings_.width_margin);
+    out.y = norm(y->number, view_h_, settings_.height, settings_.height_margin);
     out.pointer = static_cast<uint32_t>(t->whole_number("pointer").value_or(0));
     out.action = a->second;
     return out;

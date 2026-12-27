@@ -61,6 +61,12 @@ struct Settings {
     // What the head unit declares it will not show, in all, half on each side (IVX-PRJ-001 §6.2): the phone lays out
     // inside the rest, and the view is told to show only that (FRAMES.md, crop)
     uint32_t width_margin = 0, height_margin = 0;
+    // The touchscreen offered to the phone, and the units of a tap: the picture (the video less its margins, 0.1.4) or
+    // the whole video, margins included, a tap placed in it as the picture is (0.1.3's). Which one the phone takes is
+    // tried on the bench (27 Dec): a switch of the unit, not a build.
+    bool touch_video = false;
+    uint32_t touch_width() const { return touch_video ? width : width - width_margin; }
+    uint32_t touch_height() const { return touch_video ? height : height - height_margin; }
     static bool size_known(uint32_t w, uint32_t h);   // one of the phone's codec resolutions the bridge offers
     bool margins_fit() const { return width_margin % 2 == 0 && height_margin % 2 == 0 && width_margin < width && height_margin < height; }
 };
