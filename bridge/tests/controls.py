@@ -28,6 +28,8 @@ CONTROLS = {
                                E2E, "the_frame_socket_for_the_system_ui_alone", ["--spawn_strategy=local"]),   # the user's groups
     "frames_group_not_asked": (M, "    if (!frames.give(o.frames_group, error)) { say(error); return 2; }\n", "",
                                E2E, "the_frame_socket_for_the_system_ui_alone"),
+    "view_user_not_asked": (M, '{ say("no user " + o.view_user); return 2; }', '{ say("no user " + o.view_user); }',
+                            E2E, "the_frame_socket_for_the_system_ui_alone"),
     "a_view_of_any_user": (K, "&& c.uid == user_;", ";", E2E, "the_frame_socket_for_the_system_ui_alone"),
     "a_refused_view_takes_the_place": (K, "        ::close(fd);\n        ++refused_;\n        return false;", "        ++refused_;",
                                        E2E, "the_frame_socket_for_the_system_ui_alone"),

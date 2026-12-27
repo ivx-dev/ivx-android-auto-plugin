@@ -54,7 +54,7 @@ struct Options {
     std::string control = "/run/ivx-plugins/android-auto/bridge.sock";
     std::string frames = "/run/ivx-plugins/android-auto/frames.sock";
     std::string frames_group = "ivx-projection";   // the frame socket's group: the System UI's, not the whole plugin's
-    std::string view_user = "ivx-system-ui";       // the one user whose view is taken on it
+    std::string view_user = "agl-driver";          // the one user whose view is taken on it: the System UI's (its unit's User=)
     Settings settings;
     std::string decoder = "avdec_h264";
     std::string convert = "videoconvert ! video/x-raw,format=BGRx";

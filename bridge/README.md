@@ -33,7 +33,7 @@ command names the same Bazel output root, `CACHE`, where the modules were fetche
                    [--video 800x480|1280x720|1920x1080] [--margins WxH] [--decoder ELEMENT]
                    [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
 
-`--frames-group` (ivx-projection) and `--view-user` (ivx-system-ui): whose the frame socket is and whose view it takes
+`--frames-group` (ivx-projection) and `--view-user` (agl-driver, the System UI's user): whose the frame socket is and whose view it takes
 (FRAMES.md). `--margins` (0x0): what the phone is told the car will not show, in all, even numbers; the frames' `crop`
 says the rest. The test case of the socket's group sees the group change only where the test's user has a second group
 it may give, which Bazel's sandbox leaves none of: its control runs outside the sandbox.

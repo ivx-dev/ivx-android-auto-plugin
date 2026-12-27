@@ -8,7 +8,7 @@ picture goes only to a view the manager has given the full face (IVX-PRJ-001 §3
   `/run/ivx-plugins/android-auto/frames.sock` (`--frames`), 0660 and of the group `ivx-projection` (`--frames-group`):
   the System UI's, not the whole plugin's, so the System UI does not also reach the Bluetooth hand-over beside it. A
   bridge that cannot give it that group does not start. The view connects. One view at a time: a new connection takes
-  the old one's place, and only a connection of the System UI's user (`--view-user`, by default `ivx-system-ui`; the
+  the old one's place, and only a connection of the System UI's user (`--view-user`, by default `agl-driver`, the System UI's user; the
   peer's uid by SO_PEERCRED) is taken. Any other is closed at once, and the log says "a view refused" and nothing more.
   Where the boundary then is: the System UI's unit also runs the web cards' page processes, which have its user and
   group. Their renderers are kept off the filesystem by Chromium's sandbox and cannot reach the socket; that holds only

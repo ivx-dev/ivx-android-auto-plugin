@@ -586,6 +586,10 @@ def the_frame_socket_for_the_system_ui_alone(args):
         r = subprocess.run([args.bridge, "--control", os.path.join(d, "c"), "--frames", os.path.join(d, "f"), "--frames-group",
                             "ivx-no-such-group", "--audio-sink", "fakesink", "--audio-source", "fakesrc"], capture_output=True, text=True, timeout=10)
         check(r.returncode == 2 and "no group ivx-no-such-group" in r.stderr, "it started without its group: %d %r" % (r.returncode, r.stderr[-200:]))
+        # a view user that is nobody: the bridge does not start either, so a wrong name shows at once
+        r = subprocess.run([args.bridge, "--control", os.path.join(d, "c"), "--frames", os.path.join(d, "f"), "--frames-group", grp.getgrgid(GROUP).gr_name,
+                            "--view-user", "ivx-no-such-user", "--audio-sink", "fakesink", "--audio-source", "fakesrc"], capture_output=True, text=True, timeout=10)
+        check(r.returncode == 2 and "no user ivx-no-such-user" in r.stderr, "it started without its view's user: %d %r" % (r.returncode, r.stderr[-200:]))
     finally:
         shutil.rmtree(d)
     w = World(args, "frames.yaml")
