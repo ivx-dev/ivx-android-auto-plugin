@@ -38,7 +38,8 @@ do_install:append() {
 LICENSE:${PN} = "Apache-2.0 & GPL-3.0-only & GPL-3.0-or-later"
 PACKAGES = "${PN}-dbg ${PN}"
 FILES:${PN} = "${ITS} ${libexecdir}/ivx/android-auto"
-RDEPENDS:${PN} = "ivx-system-ui ivx-android-auto-system"
+# pipewire-tools: the bridge plays and hears by a process for each stream, pw-play and pw-record.
+RDEPENDS:${PN} = "ivx-system-ui ivx-android-auto-system pipewire-tools"
 # The view is in the plugin's folder, not below libdir (ivx-hmi ivi-core/README.md).
 INSANE_SKIP:${PN} += "libdir"
 INSANE_SKIP:${PN}-dbg += "libdir"
