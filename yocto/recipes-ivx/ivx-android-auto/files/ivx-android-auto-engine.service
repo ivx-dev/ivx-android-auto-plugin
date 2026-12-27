@@ -4,10 +4,10 @@
 Description=IVX Android Auto: the engine
 After=systemd-tmpfiles-setup.service
 # Without the plugin there is nobody to show it to.
-ConditionPathExists=/usr/libexec/ivx/android-auto/android_auto
+ConditionPathExists=/usr/libexec/ivx/android-auto/openautocore
 
 [Service]
-ExecStart=/usr/libexec/ivx-android-auto/openautocore
+ExecStart=/usr/libexec/ivx/android-auto/openautocore
 User=ivx-android-auto
 Environment=IVX_AA_CERT_FILE=/security-zone/android-auto/cert.pem IVX_AA_KEY_FILE=/security-zone/android-auto/key.pem
 # IVX_AA_BT_HANDOFF is not set: no Android Auto without a cable yet, and so the phone's plugin offers none.
@@ -19,6 +19,7 @@ RuntimeDirectoryMode=0700
 UMask=0077
 Restart=always
 RestartSec=2
+TimeoutStopSec=10
 MemoryMax=256M
 MemorySwapMax=0
 CapabilityBoundingSet=

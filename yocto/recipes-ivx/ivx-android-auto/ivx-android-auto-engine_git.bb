@@ -4,8 +4,7 @@ LIC_FILES_CHKSUM = "file://${UNPACKDIR}/engine/LICENSE;md5=1ebbd3e34237af26da5dc
 require ivx-android-auto.inc
 PV = "0.1+git"
 PROGRAM = "openautocore"
-SRC_URI += "git://github.com/buzzcola3/OpenAutoCore.git;protocol=https;nobranch=1;name=engine;destsuffix=engine \
-            file://ivx-android-auto-engine.service file://70-ivx-android-auto.rules.in file://ivx-android-auto.conf"
+SRC_URI += "git://github.com/buzzcola3/OpenAutoCore.git;protocol=https;nobranch=1;name=engine;destsuffix=engine"
 SRCREV_FORMAT = "own_engine_transport"
 # engine/PIN's, and the build fails when that names another.
 SRCREV_engine = "50e89c4085f6628c01fd6ef80aedcc28f3101d09"
@@ -20,18 +19,4 @@ prepare_engine() {
 do_patch[postfuncs] += "prepare_engine"
 LOOKED_AT = "${UNPACKDIR}/engine"
 
-# A phone that offers neither photographs nor adb has only an interface that any device may have: such a one is taken from these makers
-# alone (idVendor: Google, Samsung). Every phone that has switched to Android Auto has Google's.
-IVX_AA_PHONE_MAKERS ?= "18d1|04e8"
-do_install:append() {
-    install -D -m 0644 -t ${D}${systemd_system_unitdir} ${UNPACKDIR}/ivx-android-auto-engine.service
-    install -D -m 0644 ${UNPACKDIR}/ivx-android-auto.conf ${D}${nonarch_libdir}/tmpfiles.d/ivx-android-auto.conf
-    install -d ${D}${nonarch_base_libdir}/udev/rules.d
-    sed 's/@MAKERS@/${IVX_AA_PHONE_MAKERS}/' ${UNPACKDIR}/70-ivx-android-auto.rules.in > ${D}${nonarch_base_libdir}/udev/rules.d/70-ivx-android-auto.rules
-    chmod 0644 ${D}${nonarch_base_libdir}/udev/rules.d/70-ivx-android-auto.rules
-}
-PACKAGE_ARCH = "${MACHINE_ARCH}"
-SYSTEMD_SERVICE:${PN} = "ivx-android-auto-engine.service"
-FILES:${PN} += "${nonarch_libdir}/tmpfiles.d/ivx-android-auto.conf ${nonarch_base_libdir}/udev/rules.d"
-RDEPENDS:${PN} = "ivx-service-users"
 DEBUG_PREFIX_MAP:append = " -ffile-prefix-map=${UNPACKDIR}/engine=${TARGET_DBGSRC_DIR}/engine"

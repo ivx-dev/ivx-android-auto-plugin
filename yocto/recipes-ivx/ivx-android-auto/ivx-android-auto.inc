@@ -1,4 +1,6 @@
 # What the engine's and the bridge's recipes share: this repository, and the transport between the two, which both link.
+# Each makes one program and no more: the plugin's package has both (ivx-plugin-android-auto), so that an update of the plugin brings them.
+# What starts them is of the car: ivx-android-auto-system.
 HOMEPAGE = "https://github.com/ivx-dev/ivx-android-auto-plugin"
 IVX_ANDROID_AUTO_GIT ??= "github.com/ivx-dev/ivx-android-auto-plugin.git"
 IVX_ANDROID_AUTO_PROTOCOL ??= "https"
@@ -9,7 +11,7 @@ SRC_URI = "git://${IVX_ANDROID_AUTO_GIT};protocol=${IVX_ANDROID_AUTO_PROTOCOL};b
 SRCREV_transport = "fc30ae9f44e22500d48fa61b7049ad99d97df59e"
 S = "${UNPACKDIR}/own"
 
-inherit cmake pkgconfig systemd
+inherit cmake pkgconfig
 DEPENDS = "capnproto capnproto-native boost"
 EXTRA_OECMAKE += "-DTRANSPORT=${UNPACKDIR}/transport"
 
@@ -29,3 +31,6 @@ do_compile[postfuncs] += "no_credential"
 
 DEBUG_PREFIX_MAP:append = " -ffile-prefix-map=${UNPACKDIR}/transport=${TARGET_DBGSRC_DIR}/transport"
 FILES:${PN} += "${libexecdir}/ivx-android-auto"
+# For the plugin's recipe, which strips it
+SYSROOT_DIRS += "${libexecdir}/ivx-android-auto"
+INHIBIT_SYSROOT_STRIP = "1"

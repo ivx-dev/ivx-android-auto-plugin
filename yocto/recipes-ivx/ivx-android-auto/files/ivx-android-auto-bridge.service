@@ -4,14 +4,14 @@
 Description=IVX Android Auto: picture and sound
 Wants=ivx-android-auto-engine.service
 After=ivx-android-auto-engine.service
-ConditionPathExists=/usr/libexec/ivx/android-auto/android_auto
+ConditionPathExists=/usr/libexec/ivx/android-auto/ivx-prj-bridge
 
 [Service]
 # 1280x720 is the size a phone has; the margins leave the 1280x400 of the whole width (qml/Full.qml).
 Environment="IVX_AA_DECODER=@DECODER@" "IVX_AA_CONVERT=@CONVERT@" IVX_AA_VIDEO=1280x720 IVX_AA_MARGINS=0x320
 EnvironmentFile=-/etc/ivx/target.d/android-auto.env
 EnvironmentFile=-/etc/ivx/android-auto.env
-ExecStart=/usr/libexec/ivx-android-auto/ivx-prj-bridge --decoder ${IVX_AA_DECODER} --convert ${IVX_AA_CONVERT} --video ${IVX_AA_VIDEO} --margins ${IVX_AA_MARGINS}
+ExecStart=/usr/libexec/ivx/android-auto/ivx-prj-bridge --decoder ${IVX_AA_DECODER} --convert ${IVX_AA_CONVERT} --video ${IVX_AA_VIDEO} --margins ${IVX_AA_MARGINS}
 User=ivx-android-auto
 # ivx-projection: the frame socket's group, the System UI's. pipewire: the way to the car's sound. video: the board's decoder.
 SupplementaryGroups=ivx-projection pipewire video
@@ -24,6 +24,7 @@ RuntimeDirectoryPreserve=restart
 UMask=0077
 Restart=always
 RestartSec=2
+TimeoutStopSec=10
 MemoryMax=384M
 MemorySwapMax=0
 CapabilityBoundingSet=

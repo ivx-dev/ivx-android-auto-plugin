@@ -5,9 +5,10 @@ and meta-openembedded's meta-oe.
 
 | recipe | what |
 |---|---|
-| `ivx-android-auto-engine` | OpenAutoCore at `engine/PIN`, made ours by `engine/apply.sh`; its unit, the USB rule, the credential's rights |
-| `ivx-android-auto-bridge` | the bridge, its unit, its entry in `/etc/ivx/services.d` |
-| `ivx-plugin-android-auto` | the plugin's process and view, for the marketplace; and `ivx-android-auto-system`, which starts it and asks for the two above |
+| `ivx-android-auto-engine` | makes `openautocore`: OpenAutoCore at `engine/PIN`, made ours by `engine/apply.sh`. In no image |
+| `ivx-android-auto-bridge` | makes `ivx-prj-bridge`. In no image |
+| `ivx-plugin-android-auto` | the plugin, for the marketplace: its process, its view and the two programs above, in `/usr/libexec/ivx/android-auto` |
+| `ivx-android-auto-system` | what only a bundle brings: the three units, the USB rule, the credential's rights, the entry in `/etc/ivx/services.d` |
 
 The first two are GPL-3.0 and run as programs of their own. The build ends when a private key or a certificate is in the engine's sources
 or in either program.

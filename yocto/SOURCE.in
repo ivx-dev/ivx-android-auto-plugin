@@ -1,0 +1,12 @@
+Android Auto for IVX: where the source of these programs is
+
+openautocore (GPL-3.0-only), ivx-prj-bridge (GPL-3.0-or-later), android_auto and libAndroidAutoView.so (Apache-2.0):
+  https://github.com/ivx-dev/ivx-android-auto-plugin
+  commit @COMMIT@
+openautocore is OpenAutoCore with the patches of that repository's folder engine/patches (engine/apply.sh lays them):
+  https://github.com/buzzcola3/OpenAutoCore.git
+  commit @ENGINE@
+openautocore and ivx-prj-bridge link OpenAutoTransport, with the patches of engine/patches/transport:
+  https://github.com/buzzcola3/OpenAutoTransport.git
+  commit @TRANSPORT@
+How they are built: the folder yocto of the first repository. The licence: the file LICENSE beside this one.
