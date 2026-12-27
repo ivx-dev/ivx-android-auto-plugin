@@ -20,6 +20,7 @@ git_override(
     patches = [
         "//third_party:transport_patches/0001-ivx-message-types.patch",
         "//third_party:transport_patches/0002-shm-name-from-env.patch",
+        "//third_party:transport_patches/0003-key-type.patch",
     ],
     patch_strip = 1,
 )

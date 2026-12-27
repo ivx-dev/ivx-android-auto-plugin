@@ -51,6 +51,12 @@ CONTROLS = {
     "frame_size_misstated": (K, '.set("width", f.width)', '.set("width", f.stride)', E2E, "frames_decoded_at_their_size"),
     "next_road_not_read": (S, 'if (l.path == "steps.road.name" && road.empty()) road = l.value;', "(void)l;",
                            UNIT, "Fixture.status_to_the_manager"),
+    "media_still_dropped": (S, "to_engine(ToEngine::Key, json::Writer().set(\"key\", *play ? \"play\" : \"pause\").dump());", "(void)play;",
+                            E2E, "media_key_reaches_the_engine"),
+    "status_not_offered": (S, 'R"({"id": 12, "navigation_status_service": {"minimum_interval_ms": 500, "type": "ENUM"}}, )" +', "",
+                           UNIT, "Fixture.the_configuration_offers_the_status_and_two_keys"),
+    "keys_not_declared": (S, '"keycodes_supported": [126, 127]', '"keycodes_supported": []',
+                          UNIT, "Fixture.the_configuration_offers_the_status_and_two_keys"),
     "car_with_a_position": (S, 'R"("}, "night_mode": {"enabled": )"', 'R"("}, "location": {"latitude": 1}, "night_mode": {"enabled": )"',
                             UNIT, "Fixture.the_car_at_each_session_and_never_a_position"),
 }

@@ -167,6 +167,7 @@ int main(int argc, char** argv) {
                 const MsgType t = e.type == ToEngine::Control ? MsgType::CONTROL
                                   : e.type == ToEngine::Sensor ? MsgType::SENSOR
                                   : e.type == ToEngine::FocusReply ? MsgType::FOCUS_REPLY
+                                  : e.type == ToEngine::Key ? MsgType::KEY
                                                                    : MsgType::CONFIGURATION;
                 transport.send(t, now_us(), e.body.data(), e.body.size());
             }

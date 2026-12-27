@@ -145,6 +145,10 @@ struct Player {
             }
             say("touch_received", rest);
         });
+        // engine patch 0012: the key the frontend pressed, as the engine would send it to the phone
+        transport.addTypeHandler(MsgType::KEY, [](uint64_t, const void* d, size_t n) {
+            say("key_received", "\"key\":" + quote(field(text(d, n), "key")));
+        });
         transport.addTypeHandler(MsgType::SENSOR, [](uint64_t, const void*, size_t n) { say("sensor_received", "\"bytes\":" + std::to_string(n)); });
         transport.addTypeHandler(MsgType::MICROPHONE_AUDIO, [](uint64_t, const void*, size_t n) { say("microphone_received", "\"bytes\":" + std::to_string(n)); });
     }

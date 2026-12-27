@@ -25,7 +25,7 @@ constexpr std::array<Role, 5> kRoles{Role::Media, Role::Guidance, Role::System, 
 const char* word(Role r);
 std::optional<Role> role_of(std::string_view w);
 
-enum class ToEngine { Control, Sensor, FocusReply, Configuration };
+enum class ToEngine { Control, Sensor, FocusReply, Configuration, Key };
 struct EngineMessage {
     ToEngine type;
     std::string body;

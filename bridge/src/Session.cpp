@@ -56,11 +56,15 @@ std::string configuration(const Settings& s) {
            R"({"id": 9, "media_source_service": {"available_type": "MEDIA_CODEC_AUDIO_PCM", "audio_config": {)" + pcm16 + "}}}, " +
            R"({"id": 1, "sensor_source_service": {"sensors": [{"sensor_type": "SENSOR_DRIVING_STATUS_DATA"}, {"sensor_type": "SENSOR_NIGHT_MODE"}]}}, )" +
            R"({"id": 8, "input_source_service": {"touchscreen": [{"width": )" + std::to_string(s.width) + R"(, "height": )" +
-           std::to_string(s.height) + "}]}}, " +
+           std::to_string(s.height) + R"(}], "keycodes_supported": [126, 127]}}, )" +   // media play and pause (0012, D3)
            R"({"id": 10, "bluetooth_service": {"car_address": "", "supported_pairing_methods": ["BLUETOOTH_PAIRING_UNAVAILABLE"]}}, )" +
            sink(4, "AUDIO_STREAM_MEDIA", R"("sampling_rate": 48000, "number_of_bits": 16, "number_of_channels": 2)") + ", " +
            sink(6, "AUDIO_STREAM_SYSTEM_AUDIO", pcm16) + ", " + sink(5, "AUDIO_STREAM_GUIDANCE", pcm16) + ", " +
-           sink(7, "AUDIO_STREAM_TELEPHONY", pcm16) + "], " +
+           sink(7, "AUDIO_STREAM_TELEPHONY", pcm16) + ", " +
+           // the phone's status (engine patch 0011): navigation as enums, never a picture; media playback; the phone
+           R"({"id": 12, "navigation_status_service": {"minimum_interval_ms": 500, "type": "ENUM"}}, )" +
+           R"({"id": 13, "media_playback_service": {}}, )" +
+           R"({"id": 14, "phone_status_service": {}}], )" +
            R"("can_play_native_media_during_vr": false, "display_name": "IVX", "probe_for_support": false, )" +
            R"("connection_configuration": {"ping_configuration": {"timeout_ms": 3000, "interval_ms": 1000, "high_latency_threshold_ms": 200, "tracked_ping_count": 5}}, )" +
            R"("headunit_info": {"make": "IVX", "model": "IVX", "year": "2026", "vehicle_id": "ivx", "head_unit_make": "IVX", "head_unit_model": "IVX", )" +
@@ -209,8 +213,11 @@ void Session::manager_packet(std::string_view packet) {
         to_manager(json::Writer().set("event", "ended").set("why", "person"));
         clear_session();
         phase(Phase::Declined);   // not taken again until the phone has gone and come back
-    } else {   // media
-        log("media key asked: the engine takes no key from its frontend yet, dropped");
+    } else {   // media: play or pause alone (D3), to the engine as a key (engine patch 0012); adopt() above keeps it to this session
+        const auto play = c->boolean("play");
+        if (!play) { ++commands_dropped_; log("media without play: dropped"); return; }
+        to_engine(ToEngine::Key, json::Writer().set("key", *play ? "play" : "pause").dump());
+        log(*play ? "media key play" : "media key pause");
     }
 }
 

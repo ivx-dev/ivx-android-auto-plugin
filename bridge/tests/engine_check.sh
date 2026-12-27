@@ -2,7 +2,7 @@
 # Copyright 2026 the IVX authors. GPL-3.0-or-later.
 # By hand: the real engine (engine/prepare.sh, built) with the bridge and a stub manager, no credential files given.
 # The manager must hear ended(no_credential) (engine patch 0009); the engine is then killed, and the bridge must end
-# with 3 after its heartbeat stops (0010). USB is hidden from the engine (bwrap), so it touches no device of the machine;
+# with 3 after its heartbeat stops (0010), and the engine must say it offers the three status services (0011). USB is hidden from the engine (bwrap), so it touches no device of the machine;
 # without IVX_AA_WIFI_FILE and IVX_AA_BT_HANDOFF it opens no wireless (0006).
 #
 #   tests/engine_check.sh ENGINE BRIDGE
@@ -51,4 +51,11 @@ bcode=0; wait $b || bcode=$?
 echo "manager heard: $(cat "$d/manager.log")"
 echo "bridge ended with $bcode"
 grep -c "Received config from frontend" "$d/engine.log" | sed 's/^/engine took the configuration: /'
-[ $mcode = 0 ] && [ $bcode = 3 ] && echo "engine_check: PASS" || { echo "engine_check: FAIL"; exit 1; }
+# engine patch 0011: the phone is offered its three status services (kinds and channels only in that line)
+offers=$(sed -n 's/.*\[AutoApp\] Offers: //p' "$d/engine.log" | head -1)
+echo "engine offers: $offers"
+ocode=0
+for kind in navigation_status@12 media_playback@13 phone_status@14; do
+    case " $offers " in *" $kind "*) ;; *) echo "not offered: $kind"; ocode=1 ;; esac
+done
+[ $mcode = 0 ] && [ $bcode = 3 ] && [ $ocode = 0 ] && echo "engine_check: PASS" || { echo "engine_check: FAIL"; exit 1; }

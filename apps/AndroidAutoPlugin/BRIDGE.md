@@ -66,7 +66,8 @@ What the bridge (`bridge/`) adds to the above. Nothing above changes, and the ma
   and then after each `attached`: the phone is not connected.
 - **`ended` with `why: engine`** comes when the engine's heartbeat stops (engine patch 0010). The bridge then ends with 3,
   and the manager sees its socket close.
-- **`media`** is dropped by the bridge, with one log line: the engine takes no key from its frontend yet.
+- **`media`** reaches the engine as a key, `play` or `pause` (engine patch 0012); one without `play`, or of another
+  session, is dropped.
 - **The status messages** are read in protobuf's text format by the fields' paths, with the names of the engine's .proto
   files: MediaPlaybackMetadata `song`, `artist`; MediaPlaybackStatus `state`; NavigationStatus `status`; NavigationState
   `steps.road.name`, `steps.maneuver.type` of the first step; NavigationCurrentPosition `step_distance.distance.meters`;

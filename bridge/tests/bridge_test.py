@@ -526,6 +526,23 @@ def focus_answered_through_the_manager(args):
         w.close()
 
 
+@case
+def media_key_reaches_the_engine(args):
+    """The manager's media play and pause reach the engine as keys (engine patch 0012, D3); another session's does not."""
+    w = World(args, "frames.yaml")
+    try:
+        m = Manager(w.control)
+        session(m)
+        m.send(command="media", generation=1, play=True)
+        m.send(command="media", generation=3, play=True)
+        m.send(command="media", generation=1, play=False)
+        m.pump(1.0)
+        got = [e.get("key") for e in w.standin_events() if e.get("event") == "key_received"]
+        check(got == ["play", "pause"], "keys at the engine %r" % got)
+    finally:
+        w.close()
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--bridge", required=True)

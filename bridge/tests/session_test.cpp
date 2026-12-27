@@ -2,6 +2,7 @@
 // The bridge's rules alone (src/Session.cpp). The phone, its songs and roads here are made up.
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -357,4 +358,47 @@ TEST(Configuration, no_location_and_the_size_asked) {
     EXPECT_EQ(c.find("LOCATION"), std::string::npos);
     EXPECT_EQ(c.find("GPS"), std::string::npos);
     EXPECT_FALSE(Settings::size_known(1000, 500));
+}
+
+// Engine patch 0012: the manager's media (play, pause alone: D3) reaches the engine as a key, in this session alone.
+TEST_F(Fixture, media_to_the_engine_as_a_key) {
+    s.manager_packet(R"({"command":"media","generation":1,"play":true})");
+    EXPECT_TRUE(s.take_to_engine().empty());   // no session: dropped
+    start_session();
+    s.take_to_engine();
+    s.manager_packet(R"({"command":"media","generation":1,"play":true})");
+    s.manager_packet(R"({"command":"media","generation":1,"play":false})");
+    s.manager_packet(R"({"command":"media","generation":4,"play":true})");   // another session's
+    s.manager_packet(R"({"command":"media","generation":1})");               // neither play nor pause
+    const auto e = s.take_to_engine();
+    ASSERT_EQ(e.size(), 2u);
+    EXPECT_EQ(e[0].type, ToEngine::Key);
+    EXPECT_EQ(object(e[0].body).str("key"), "play");
+    EXPECT_EQ(e[1].type, ToEngine::Key);
+    EXPECT_EQ(object(e[1].body).str("key"), "pause");
+}
+
+// Engine patches 0011 and 0012: the phone is offered its three status services (navigation as enums, never a
+// picture) and the two media keys, and nothing else is asked of it.
+TEST_F(Fixture, the_configuration_offers_the_status_and_two_keys) {
+    const auto c = object(configuration(Settings{}));
+    const auto* channels = c.get("channels");
+    ASSERT_NE(channels, nullptr);
+    std::map<int64_t, const json::Value*> by_id;
+    for (const auto& ch : channels->items) by_id[ch.whole_number("id").value_or(-1)] = &ch;
+    ASSERT_TRUE(by_id.count(12) && by_id.count(13) && by_id.count(14));
+    const auto* nav = by_id[12]->get("navigation_status_service");
+    ASSERT_NE(nav, nullptr);
+    EXPECT_EQ(nav->str("type"), "ENUM");
+    EXPECT_EQ(nav->get("image_options"), nullptr);
+    EXPECT_NE(by_id[13]->get("media_playback_service"), nullptr);
+    EXPECT_NE(by_id[14]->get("phone_status_service"), nullptr);
+    EXPECT_EQ(by_id.count(15), 0u);   // no media browser
+    const auto* input = by_id[8]->get("input_source_service");
+    ASSERT_NE(input, nullptr);
+    const auto* keys = input->get("keycodes_supported");
+    ASSERT_NE(keys, nullptr);
+    ASSERT_EQ(keys->items.size(), 2u);
+    EXPECT_EQ(keys->items[0].number, 126);
+    EXPECT_EQ(keys->items[1].number, 127);
 }
