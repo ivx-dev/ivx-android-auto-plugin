@@ -42,17 +42,21 @@ same one every time keeps what was fetched):
 The bridge, the engine and the stand-in are Bazel modules of their own; their commands are in their READMEs
 (`bridge/README.md`).
 
-`manager_test` starts, for each case, a stub of the bridge (system python3 with PyYAML) and the manager, and asks the
-manager over TIPC in a network namespace of its own (`block-network`), as the shell, the audio service and Nina would.
+`manager_test` starts, for each case, a stub of the bridge (system python3 with PyYAML), a stand-in of the audio service
+and the manager, and asks the manager over TIPC in a network namespace of its own (`block-network`), as the shell and
+Nina would. The stand-in (`tests/audio/audio_standin.cc`) is ivx-hmi's own node port of the audio service
+(`@ivx_hmi//audiod/node`, the address and messages of ivx-audiod) with a host that answers as the case tells it on
+stdin: grant, grant ducked, deny, leave pending, refuse; and later duck, pause, restore or revoke a lease.
 The view is tested in ivx-hmi's view host, where IVI Core loads it, against the same stub and a stand-in of the frame
 socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 
 | rule | case | IVX-PRJ-001 |
 |---|---|---|
 | the card and the simple face never get the phone's picture; a step of the pane keeps the session and its generation | faces_and_steps | AA-T01, PRJ-T01, PRJ-T02, §6.1 |
-| the phone's audio focus is answered from the audio service's lease; a ducked grant is a grant to the phone; nothing comes after the engine's 500 ms default; a late lease answer is refused | session_start, ducked_is_a_grant_to_the_phone, focus_not_answered, focus_wait_ends_before_the_engine | §6.4, AUD-T30 |
-| every grant is given back at the end, at once, and at the engine's loss | end_during_a_call_hangs_nothing_up, killed_engine, killed_engine_gives_back_the_lease | PRJ-T03, AUD-T28 |
-| the phone's call during a session takes the call role; ending the session hangs nothing up | call_is_the_call_role, end_during_a_call_hangs_nothing_up | §6.6 |
+| the phone's audio focus is answered from the audio service's decision alone: granted is GAIN, refused is LOSS at once, pending past 450 ms leaves the engine's default; a ducked grant is a grant to the phone; a late decision is of nothing held | session_start, refused_is_loss, focus_not_answered, ducked_is_a_grant_to_the_phone, focus_wait_ends_before_the_engine | §6.4, AUD-T30, audiod/README.md |
+| each lease is asked with its role: media Music, guidance Navigation (a prompt's, 15 s), the call and the phone's assistant Call, the session's own System | session_start, one_guidance, call_is_the_call_role, audio_asked_and_given_back | audiod/README.md |
+| every lease is given back to the audio service at the end, at once, and at the engine's loss; when the audio service goes, what it granted is lost | end_during_a_call_hangs_nothing_up, killed_engine, killed_engine_gives_back_the_lease, audio_service_gone | PRJ-T03, AUD-T28 |
+| the phone's call during a session takes the call role; media is ducked by the audio service's word, never by the manager; ending the session hangs nothing up | call_is_the_call_role, end_during_a_call_hangs_nothing_up | §6.6 |
 | one guidance: navigation's focus is native while native navigation guides; the last started wins | one_guidance, native_guidance_takes_over | AA-T03, §6.6 |
 | the engine restarted by Theia ends `failed(engine)`; the next session is the next generation | killed_engine, generations | §3 |
 | no credential: `failed(no_credential)`, a phone not taken until it is gone or a new engine says hello (a car given its key starts the bridge again); a new engine ends every failure of the last | no_credential, a_new_engine_ends_a_failure | §5.4 |

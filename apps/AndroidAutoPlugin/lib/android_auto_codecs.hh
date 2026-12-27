@@ -26,6 +26,7 @@
 #include "RemoteCodec.hh"   // THEIA_DECLARE_REMOTE_CODEC
 #include "system/android_auto/android_auto.pb.h"
 
+#include "system/ivxaudio/ivxaudio.pb.h"
 
 
 
@@ -57,10 +58,6 @@ THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionEnd)
 #define THEIA_CODEC_system_android_auto_ProjectionMedia
 THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionMedia)
 #endif
-#ifndef THEIA_CODEC_system_android_auto_ProjectionLeaseAnswer
-#define THEIA_CODEC_system_android_auto_ProjectionLeaseAnswer
-THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionLeaseAnswer)
-#endif
 #ifndef THEIA_CODEC_system_android_auto_ProjectionNativeGuidance
 #define THEIA_CODEC_system_android_auto_ProjectionNativeGuidance
 THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionNativeGuidance)
@@ -68,6 +65,34 @@ THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionNativeGuidance)
 #ifndef THEIA_CODEC_system_android_auto_ProjectionCar
 #define THEIA_CODEC_system_android_auto_ProjectionCar
 THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionCar)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusDecision
+#define THEIA_CODEC_system_ivxaudio_FocusDecision
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusDecision)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusRequest
+#define THEIA_CODEC_system_ivxaudio_FocusRequest
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusRequest)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusAnswer
+#define THEIA_CODEC_system_ivxaudio_FocusAnswer
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusAnswer)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusRenew
+#define THEIA_CODEC_system_ivxaudio_FocusRenew
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusRenew)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusRelease
+#define THEIA_CODEC_system_ivxaudio_FocusRelease
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusRelease)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_FocusIntent
+#define THEIA_CODEC_system_ivxaudio_FocusIntent
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_FocusIntent)
+#endif
+#ifndef THEIA_CODEC_system_ivxaudio_CallRouteAsk
+#define THEIA_CODEC_system_ivxaudio_CallRouteAsk
+THEIA_DECLARE_REMOTE_CODEC(system_ivxaudio_CallRouteAsk)
 #endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so

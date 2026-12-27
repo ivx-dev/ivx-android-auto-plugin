@@ -138,7 +138,15 @@ void Session::phase(Phase p, Problem why) {
     changed_ = true;
 }
 
+void Session::give_back(bool system_too) {
+    for (const Role r : kRoles) {
+        if (r == SYSTEM && !system_too) continue;
+        if (lease_of(r) != LEASE_NONE || pending_.count(r)) ask(AudioAsk::Kind::Release, r);
+    }
+}
+
 void Session::clear() {
+    give_back(true);   // every lease is given back now, not when the bridge or the audio service confirms (PRJ-T03)
     state_.shown = NONE;
     state_.width = 0;
     state_.height = 0;
@@ -172,6 +180,12 @@ void Session::set_lease(Role r, Lease l) {
 std::vector<std::string> Session::take_commands() {
     std::vector<std::string> out;
     out.swap(commands_);
+    return out;
+}
+
+std::vector<AudioAsk> Session::take_audio() {
+    std::vector<AudioAsk> out;
+    out.swap(audio_);
     return out;
 }
 
@@ -253,6 +267,11 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         state_.height = *h;
         say("session " + std::to_string(state_.generation) + " at " + std::to_string(*w) + "x" + std::to_string(*h));
         phase(READY);
+        // The phone's own short sounds play under System for the whole session: its lease is ours, asked now; no
+        // engine waits for its answer
+        pending_[SYSTEM] = {0, "", Clock::time_point::max()};
+        set_lease(SYSTEM, ASKED);
+        ask(AudioAsk::Kind::Request, SYSTEM);
         return;
     }
     if (name == "focus") {
@@ -320,9 +339,13 @@ void Session::focus(const json::Object& e, Clock::time_point now) {
         return;
     }
     if (kind != "audio" || !in_session()) { reply_audio(*id, "AUDIO_FOCUS_STATE_LOSS"); return; }
-    if (request == "AUDIO_FOCUS_RELEASE") {   // the phone gives back all it holds
-        for (const Role r : kRoles) set_lease(r, LEASE_NONE);
-        pending_.clear();
+    if (request == "AUDIO_FOCUS_RELEASE") {   // the phone gives back all it holds; System is the session's, not its focus
+        give_back(false);
+        for (const Role r : kRoles) {
+            if (r == SYSTEM) continue;
+            set_lease(r, LEASE_NONE);
+            pending_.erase(r);
+        }
         reply_audio(*id, "AUDIO_FOCUS_STATE_LOSS");
         return;
     }
@@ -337,6 +360,7 @@ void Session::focus(const json::Object& e, Clock::time_point now) {
     if (pending_.count(r)) say(std::string("focus request for ") + word(r) + " in place of an unanswered one");
     pending_[r] = {*id, request, now + kFocusWait};
     set_lease(r, ASKED);
+    ask(AudioAsk::Kind::Request, r, request == "AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK" ? AudioAsk::Mode::MayDuck : AudioAsk::Mode::Gain);
 }
 
 void Session::tick(Clock::time_point now) {
@@ -346,6 +370,7 @@ void Session::tick(Clock::time_point now) {
         const Role r = i->first;
         i = pending_.erase(i);
         set_lease(r, LEASE_NONE);
+        ask(AudioAsk::Kind::Release, r);   // a grant now would be of a focus the phone has been refused
     }
 }
 
@@ -399,15 +424,26 @@ Said Session::lease(Role role, Lease lease) {
         // So a ducked grant is a grant to the phone.
         const char* state = lease == LOST ? "AUDIO_FOCUS_STATE_LOSS"
                             : p->second.request == "AUDIO_FOCUS_GAIN" ? "AUDIO_FOCUS_STATE_GAIN" : "AUDIO_FOCUS_STATE_GAIN_TRANSIENT";
-        reply_audio(p->second.id, state);
+        if (p->second.id != 0) reply_audio(p->second.id, state);   // System's is ours: no engine waits
         pending_.erase(p);
-    } else if (lease_of(role) != GRANTED && lease_of(role) != DUCKED) {
+    } else if (lease_of(role) == LEASE_NONE || lease_of(role) == ASKED) {
         return Said::Refused;   // nothing asked nor held: an answer too late, the engine has answered loss
     }
+    // Held, then lost for a while (another source paused it) and restored: the audio service's word again
     set_lease(role, lease);
     // The bridge plays each role's stream by its lease: a lost lease is silence at once (PRJ-T03)
     send(json::Object().set("command", "lease").set("generation", state_.generation).set("role", word(role)).set("lease", word(lease)));
     return Said::Ok;
+}
+
+void Session::audio_gone() {
+    // What it granted is no more, and nobody is left to tell its streams apart: each held role is silent at once. An
+    // unanswered request is left to the engine's own default.
+    for (const Role r : kRoles) {
+        if (pending_.erase(r)) set_lease(r, LEASE_NONE);
+        else if (lease_of(r) == GRANTED || lease_of(r) == DUCKED) lease(r, LOST);
+    }
+    audio_.clear();
 }
 
 Said Session::native_guidance(bool on) {

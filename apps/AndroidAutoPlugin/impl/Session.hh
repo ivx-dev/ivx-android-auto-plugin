@@ -30,6 +30,17 @@ using Lease = system_android_auto_ProjectionLease;
 // What an operation is answered (the model's PluginReason, without the dependency)
 enum class Said { Ok, Invalid, Refused };
 
+// What the audio service is to be asked (audiod's node port, the node's to carry out). A role's lease is asked when the
+// phone asks its focus, and System's for the whole session; each is given back when the phone gives it back, when its
+// answer came too late for the engine, and at the session's end and the engine's loss. The audio service's answer comes
+// back as lease(); the manager ducks and pauses nothing by itself.
+struct AudioAsk {
+    enum class Kind { Request, Release } kind;
+    Role role;
+    enum class Mode { Gain, MayDuck } mode = Mode::Gain;   // Gain is renewed while held; MayDuck is a prompt's, 15 s at most
+    bool operator==(const AudioAsk& o) const { return kind == o.kind && role == o.role && mode == o.mode; }
+};
+
 // How long a focus request of the phone waits for the audio service. The engine answers it LOSS by itself at 500 ms
 // (engine/EVENTS.md, patch 0002): the manager gives up a little before, so that no answer of ours comes after the
 // engine's own.
@@ -51,13 +62,15 @@ public:
     Said withdraw();
     Said end();                                        // the person ends the session
     Said media(bool play);                             // Nina's play and pause, the card's key
-    Said lease(Role role, Lease lease);                // the audio service's answer
+    Said lease(Role role, Lease lease);                // the audio service's answer (its node port, by the node)
+    void audio_gone();                                 // the audio service went away: what it granted is no more
     Said native_guidance(bool on);
     Said car(bool driving, bool night);
 
     // ---- what the node reads ------------------------------------------------------------------------------------
     const State& state() const { return state_; }      // the stamp is the node's to fill
     std::vector<std::string> take_commands();          // to the bridge, in order (BRIDGE.md)
+    std::vector<AudioAsk> take_audio();                // to the audio service, in order
     bool take_changed();                               // the state changed since the last call
 
     // Words for the log and for the bridge
@@ -69,7 +82,7 @@ public:
 
 private:
     struct Pending {           // a focus request of the phone, waiting for the audio service
-        uint32_t id;
+        uint32_t id;           // 0: ours (System's lease for the session), no engine waits for it
         std::string request;   // AUDIO_FOCUS_GAIN, AUDIO_FOCUS_GAIN_TRANSIENT or AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK
         Clock::time_point until;
     };
@@ -86,6 +99,8 @@ private:
     Lease lease_of(Role r) const;
     Role role_for(const std::string& request) const;
     void say(const std::string& line) const { if (log_) log_(line); }
+    void ask(AudioAsk::Kind kind, Role role, AudioAsk::Mode mode = AudioAsk::Mode::Gain) { audio_.push_back({kind, role, mode}); }
+    void give_back(bool system_too);   // every lease held or asked, to the audio service
 
     Log log_;
     State state_{};
@@ -96,6 +111,7 @@ private:
     bool changed_ = true;
     std::map<Role, Pending> pending_;
     std::vector<std::string> commands_;
+    std::vector<AudioAsk> audio_;
 };
 
 }  // namespace prj

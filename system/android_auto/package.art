@@ -5,6 +5,7 @@
 package system.android_auto
 
 import system.ivx_plugin.*
+import system.ivxaudio.*
 
 enum ProjectionPhase {
     PROJECTION_PHASE_UNKNOWN = 0
@@ -76,7 +77,6 @@ message ProjectionShow { ProjectionClass shown  uint32 width  uint32 height }   
 message ProjectionWithdraw { }                                                  // L8 takes the screen back; the session goes on
 message ProjectionEnd { }                                                       // the person ends the session
 message ProjectionMedia { bool play }                                           // Nina's play and pause (D3), and the card's button
-message ProjectionLeaseAnswer { ProjectionRole role  ProjectionLease lease }   // the audio service's answer to a lease asked (0002)
 message ProjectionNativeGuidance { bool on }                                    // native navigation guides: the phone's nav focus is refused
 message ProjectionCar { bool driving  bool night }                              // the Vehicle Observer's two readings; never a position (D2)
 message ProjectionAnswer { PluginReason reason  ProjectionState state }
@@ -88,7 +88,6 @@ interface clientServer   ProjectionControl {
     operation Withdraw(in request: ProjectionWithdraw) returns ProjectionAnswer
     operation End(in request: ProjectionEnd) returns ProjectionAnswer
     operation Media(in request: ProjectionMedia) returns ProjectionAnswer                // refused without a session
-    operation Lease(in request: ProjectionLeaseAnswer) returns ProjectionAnswer          // the audio service
     operation NativeGuidance(in request: ProjectionNativeGuidance) returns ProjectionAnswer
     operation Car(in request: ProjectionCar) returns ProjectionAnswer
 }
@@ -100,6 +99,8 @@ node atomic AndroidAutoPlugin {   // the manager, ivx-prj-manager (the generator
     ports {
         server control provides ProjectionControl
         sender events  provides ProjectionEvents
+        client audio requires AudioFocus             // the audio service's node port: a lease for each role the phone asks
+        receiver decisions requires AudioDecisions   // and its decisions on them; the engine is answered from these alone
     }
     params {
         bridge: string = "/run/ivx-plugins/android-auto/bridge.sock"   // the bridge's control socket (state in, commands out)

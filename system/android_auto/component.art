@@ -1,6 +1,7 @@
 package system.android_auto
 
 import system.ivx_plugin.*
+import system.ivxaudio.*
 
 composition AndroidAutoPlugin { prototype AndroidAutoPlugin android_auto_plugin }    // a process
 composition AndroidAutoView   { prototype AndroidAutoView   android_auto_view }      // a library (gen-fc --library)
@@ -9,7 +10,9 @@ composition AndroidAutoView   { prototype AndroidAutoView   android_auto_view } 
 composition AndroidAutoWiring {
     prototype AndroidAutoPlugin process
     prototype AndroidAutoView   view
+    prototype AudioPort         ivx_audiod
     connect view.control to process.control
+    connect process.audio to ivx_audiod.focus
 }
 
 // What is deployed. The view is not: the process that loads it is another system's.

@@ -10,7 +10,6 @@ service ProjectionControl {
     rpc Withdraw(ProjectionWithdraw) returns (ProjectionAnswer);
     rpc End(ProjectionEnd) returns (ProjectionAnswer);
     rpc Media(ProjectionMedia) returns (ProjectionAnswer);
-    rpc Lease(ProjectionLeaseAnswer) returns (ProjectionAnswer);
     rpc NativeGuidance(ProjectionNativeGuidance) returns (ProjectionAnswer);
     rpc Car(ProjectionCar) returns (ProjectionAnswer);
 }

@@ -6,7 +6,7 @@ version: 0.1.0
 category: phone
 description: the phone's Android Auto on the car's screen, by cable; its sound through the car's audio service
 targets: [ivx]
-needs: [ivx-view/2]
+needs: [ivx-view/2, audio-focus/1]
 view:
   title: Android Auto
   library: libAndroidAutoView.so
@@ -19,3 +19,6 @@ system:
   # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0750) for the
   # bridge's socket and the wireless hand-over; nothing of the phone's is kept (§6.8).
   memory_mb: 64
+  # The bridge's sound, one part of several roles (audiod/README.md); the phone's assistant is a Call.
+  services:
+    - {name: android-auto, provided_by: image, audio: {roles: [Music, Navigation, Call, System]}}

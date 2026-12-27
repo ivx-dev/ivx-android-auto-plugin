@@ -61,7 +61,8 @@ What the bridge (`bridge/`) adds to the above. Nothing above changes, and the ma
   bridge its number. When a manager connects again, the bridge starts from none: it plays no stream and shows no picture
   until the new manager says so, and replays `attached`, `negotiating` and `session` for a session that goes on.
 - **`lease` may carry `token`**, the audio service's token for the role's stream. The bridge sets it as PipeWire's
-  `ivx.aud.stream` on that stream (ivx-hmi audio/README.md, stream binding). The manager sends none yet.
+  `ivx.aud.stream` on that stream (ivx-hmi audio/README.md, stream binding). The manager sends none: the bridge is a
+  node part of the audio service, whose streams bind by unit and `media.role` (see below).
 - **`ended` with `why: no_credential`** comes once when the engine says it has no head unit credential (engine patch 0009),
   and then after each `attached`: the phone is not connected.
 - **`ended` with `why: engine`** comes when the engine's heartbeat stops (engine patch 0010). The bridge then ends with 3,
@@ -72,3 +73,26 @@ What the bridge (`bridge/`) adds to the above. Nothing above changes, and the ma
   files: MediaPlaybackMetadata `song`, `artist`; MediaPlaybackStatus `state`; NavigationStatus `status`; NavigationState
   `steps.road.name`, `steps.maneuver.type` of the first step; NavigationCurrentPosition `step_distance.distance.meters`;
   PhoneStatus `calls.phone_state`. `turn` is the NavigationManeuver type's number. `calling` is sent when it changes.
+
+## Added with the audio service's node port (ivx-hmi 16a2ce8, audiod/README.md)
+
+What the manager asks of the audio service, and how its answers reach the bridge. The bridge's messages do not change.
+
+- **The manager is the plugin's one client of the audio service**, at its node port (`AudioPort`, 0xd0495303/0), with
+  `audio` and `decisions` ports in the model (`system/android_auto/package.art`). The model's old `Lease` operation is
+  gone: no other node can answer a lease.
+- **The part is `android-auto`, of four roles** (`plugin.yaml`: `system.services`, `audio: {roles: [Music, Navigation,
+  Call, System]}`, as the platform's `/etc/ivx/services.d/android-auto.yaml` names them). Each request names its role:
+  media is `Music`, guidance `Navigation`, the call and the phone's assistant `Call` (`Assistant` is Nina's alone),
+  the session's own sounds `System`, asked when the session begins and given back at its end.
+- **The mode**: GAIN for media, the call and System, renewed every 10 s while held (the service's lease lives 30 s);
+  GAIN_MAY_DUCK for a GAIN_TRANSIENT_MAY_DUCK request (guidance's prompt), 15 s, not renewed.
+- **The engine is answered from the service's decision alone.** The service's answer to a request is pending, delayed or
+  denied, never active: the grant comes as a decision. ACTIVE is `granted`, or `ducked` with LOSS_CAN_DUCK (both GAIN to
+  the phone); SUSPENDED is `lost` and may be restored; REVOKED, RELEASED and DENIED are `lost` and end the lease; a
+  refused request is LOSS at once. Nothing decided within 450 ms leaves the engine's default. A decision of an older
+  revision than the last is not read.
+- **Given back at once**: on the session's end, the engine's failure, the bridge's leaving and the phone's RELEASE (all
+  but System's), and when the engine has answered by itself. When the audio service goes, what it granted is `lost`.
+- **The manager never ducks or pauses by itself.** A call taken ducks media because the service says so (Call ducks
+  Music to 0.15 and Navigation to 0.4); the bridge plays each stream by the `lease` the manager passes on.

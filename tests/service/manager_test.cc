@@ -1,9 +1,11 @@
-// The manager's process against a stub of the bridge: manager_test MANAGER STUB SCRIPTS [CASE]
+// The manager's process against a stub of the bridge and a stand-in of the audio service:
+//   manager_test MANAGER STUB SCRIPTS AUDIO [CASE]
 //
 // Each case starts its own stub bridge (tests/bridge/stub_bridge.py, playing one of standin/scripts as the bridge would
-// tell it) and its own manager, and asks the manager over TIPC as the shell, the audio service and Nina would. The stub
-// writes down every command the manager sends it, and takes the engine's own default for a focus request that is not
-// answered in 500 ms. Apache-2.0.
+// tell it), its own audio service (tests/audio/audio_standin.cc: audiod's node port, answering as the case says) and its
+// own manager, and asks the manager over TIPC as the shell and Nina would. The stub writes down every command the manager
+// sends it, and takes the engine's own default for a focus request that is not answered in 500 ms; the audio service
+// writes down every ask. Apache-2.0.
 //
 // IVX-PRJ-001 §4 and §6, the host tests of WP02: AA-T01/PRJ-T01 the simple face never has the phone's picture; PRJ-T02 a
 // step of the pane does not restart the session; PRJ-T03 every grant is given back at the end and at the engine's loss;
@@ -38,7 +40,7 @@ namespace rt = ::theia::runtime;
 using namespace system_android_auto;
 using namespace system_ivx_plugin;
 
-static std::string manager_bin, stub_py, scripts;
+static std::string manager_bin, stub_py, scripts, audio_bin;
 static std::vector<pid_t> children;
 static std::vector<std::string> scratch;
 
@@ -54,7 +56,7 @@ static void cleanup() {
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
-static pid_t spawn(const std::vector<std::string>& argv, const std::vector<std::string>& env_extra, int out_fd = -1) {
+static pid_t spawn(const std::vector<std::string>& argv, const std::vector<std::string>& env_extra, int out_fd = -1, int in_fd = -1) {
     std::vector<char*> a;
     for (const auto& s : argv) a.push_back(const_cast<char*>(s.c_str()));
     a.push_back(nullptr);
@@ -70,6 +72,7 @@ static pid_t spawn(const std::vector<std::string>& argv, const std::vector<std::
         posix_spawn_file_actions_adddup2(&fa, out_fd, 1);
         posix_spawn_file_actions_adddup2(&fa, out_fd, 2);
     }
+    if (in_fd >= 0) posix_spawn_file_actions_adddup2(&fa, in_fd, 0);
     pid_t pid = 0;
     const int r = posix_spawn(&pid, a[0], &fa, nullptr, a.data(), ep.data());
     posix_spawn_file_actions_destroy(&fa);
@@ -89,9 +92,9 @@ template <size_t N> static std::string text(const char (&s)[N]) { return std::st
 
 // ---- the rig ---------------------------------------------------------------------------------------------------
 struct Rig {
-    std::string dir, socket, log, out, config;
-    pid_t stub = 0, manager = 0;
-    int stub_out = -1;
+    std::string dir, socket, log, out, config, audio_log;
+    pid_t stub = 0, manager = 0, audio = 0;
+    int stub_out = -1, audio_in = -1;
 
     Rig() {
         dir = "/tmp/prj-XXXXXX";    // a short path: a unix socket's name is at most 107 bytes
@@ -101,12 +104,58 @@ struct Rig {
         log = dir + "/bridge.log";
         out = dir + "/manager.log";
         config = dir + "/android_auto.json";
+        audio_log = dir + "/audio.log";
         std::ofstream(config) << "{\"package\": \"system.android_auto\", \"nodes\": {\"android_auto_plugin\": {\"bridge\": \""
                               << socket << "\", \"stand_in\": true}}}\n";
     }
     ~Rig() {
         cleanup();
         if (stub_out >= 0) close(stub_out);
+        if (audio_in >= 0) close(audio_in);
+    }
+
+    // The audio service, there before the manager asks it; `say` tells it how to answer and what to decide
+    void start_audio() {
+        int in[2];
+        CHECK(pipe(in) == 0);
+        const int fd = open(audio_log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+        CHECK(fd >= 0);
+        audio = spawn({audio_bin}, {}, fd, in[0]);
+        close(fd);
+        close(in[0]);
+        audio_in = in[1];
+        CHECK(until_audio({"listening"}));
+    }
+    void say(const std::string& command) {
+        const int before = audio_lines({"ok"});
+        const std::string line = command + "\n";
+        CHECK(write(audio_in, line.data(), line.size()) == ssize_t(line.size()));
+        if (command != "quit") CHECK(until_audio({"ok"}, before + 1));
+    }
+    void stop_audio() {
+        say("quit");
+        int status = 0;
+        waitpid(audio, &status, 0);
+        for (auto& p : children) if (p == audio) p = 0;
+    }
+    int audio_lines(const std::vector<std::string>& all) { return count(audio_log, all); }
+    bool until_audio(const std::vector<std::string>& all, int n = 1, int ms = 5000) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (std::chrono::steady_clock::now() < end) {
+            if (audio_lines(all) >= n) return true;
+            sleep_ms(20);
+        }
+        return audio_lines(all) >= n;
+    }
+    static int count(const std::string& file, const std::vector<std::string>& all) {
+        std::istringstream in(read_file(file));
+        int n = 0;
+        for (std::string line; std::getline(in, line);) {
+            bool every = true;
+            for (const auto& a : all) every = every && line.find(a) != std::string::npos;
+            n += every;
+        }
+        return n;
     }
 
     // The stub, listening before the manager is there or after
@@ -138,6 +187,7 @@ struct Rig {
     }
 
     void start_manager() {
+        if (!audio) start_audio();
         const int fd = open(out.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
         CHECK(fd >= 0);
         manager = spawn({manager_bin}, {"THEIA_CONFIG=" + config}, fd);
@@ -185,29 +235,13 @@ struct Rig {
         m.height = h;
         return ask<ProjectionAnswer>(m);
     }
-    ProjectionAnswer answer(ProjectionRole r, ProjectionLease l) {
-        ProjectionLeaseAnswer m{};
-        m.role = r;
-        m.lease = l;
-        return ask<ProjectionAnswer>(m);
-    }
-    // The audio service: when the manager asks a lease for this role, it is answered
-    void grant_when_asked(ProjectionRole r, ProjectionLease l = PROJECTION_GRANTED) {
-        CHECK(until([&](const ProjectionState& s) { return lease(s, r) == PROJECTION_ASKED; }));
-        CHECK(answer(r, l).reason == PLUGIN_OK);
+    // The audio service grants what it is asked unless told otherwise: the role's lease held
+    void granted(ProjectionRole r) {
+        CHECK(until([&](const ProjectionState& s) { return lease(s, r) == PROJECTION_GRANTED; }));
     }
 
     // The stub's log: how many lines have all of these
-    int lines(const std::vector<std::string>& all) {
-        std::istringstream in(read_file(log));
-        int n = 0;
-        for (std::string line; std::getline(in, line);) {
-            bool every = true;
-            for (const auto& a : all) every = every && line.find(a) != std::string::npos;
-            n += every;
-        }
-        return n;
-    }
+    int lines(const std::vector<std::string>& all) { return count(log, all); }
     bool until_lines(const std::vector<std::string>& all, int count = 1, int ms = 5000) {
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
         while (std::chrono::steady_clock::now() < end) {
@@ -249,9 +283,13 @@ static void session_start() {
     CHECK(s.width == 800 && s.height == 480);
     CHECK(r.until([](const ProjectionState& s) { return s.nav_projected; }));
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 1", "NAV_FOCUS_PROJECTED"}));
-    r.grant_when_asked(PROJECTION_MEDIA);
+    r.granted(PROJECTION_MEDIA);
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 2", "\"AUDIO_FOCUS_STATE_GAIN\""}));
     CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"role\": \"media\"", "\"lease\": \"granted\""}));
+    // Asked of the audio service by the part's role: media is its Music; System is asked for the whole session
+    CHECK(r.audio_lines({"asked Request role=Music mode=Gain duration=0 service=android-auto"}) == 1);
+    CHECK(r.audio_lines({"asked Request role=System mode=Gain duration=0 service=android-auto"}) == 1);
+    r.granted(PROJECTION_SYSTEM);
     CHECK(r.until([](const ProjectionState& s) { return s.now_playing.playing; }));
     s = r.now();
     CHECK(Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_GRANTED);
@@ -263,11 +301,15 @@ static void session_start() {
 // audio service's late answer is refused
 static void focus_not_answered() {
     Rig r;
+    r.start_audio();
+    r.say("answer Music pending");   // asked, and no decision comes
     r.up("session-start.yaml");
     CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_ASKED; }));
     CHECK(r.until_lines({"\"focus_default\": 2"}, 1, 2000));
     CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_LEASE_NONE; }));
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_GRANTED).reason == PLUGIN_REFUSED);
+    // Given back, as the phone has been answered loss; the service's late grant is of nothing the manager holds
+    CHECK(r.until_audio({"asked Release lease=2"}));   // lease 1 is System's, asked as the session began
+    r.say("restore Music");
     sleep_ms(300);
     CHECK(r.lines({"\"got\"", "\"focus_reply\"", "\"id\": 2"}) == 0);
     CHECK(r.lines({"late_reply"}) == 0);
@@ -322,9 +364,7 @@ static void refused_without_a_session() {
     ProjectionMedia m{};
     m.play = true;
     CHECK(r.ask<ProjectionAnswer>(m).reason == PLUGIN_REFUSED);
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_GRANTED).reason == PLUGIN_REFUSED);
-    CHECK(r.answer(PROJECTION_ROLE_UNKNOWN, PROJECTION_GRANTED).reason == PLUGIN_INVALID);
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_ASKED).reason == PLUGIN_INVALID);
+    CHECK(r.audio_lines({"asked Request"}) == 0);   // no session, nothing asked of the audio service
     CHECK(r.lines({"\"command\": \"present\""}) == 0);
     CHECK(r.lines({"\"command\": \"media\""}) == 0);
 }
@@ -335,16 +375,24 @@ static void call_is_the_call_role() {
     Rig r;
     r.up("call.yaml");
     CHECK(r.ready());
-    r.grant_when_asked(PROJECTION_MEDIA);
+    r.granted(PROJECTION_MEDIA);
     CHECK(r.until([](const ProjectionState& s) { return s.calling; }, 6000));
-    r.grant_when_asked(PROJECTION_CALL);
+    r.granted(PROJECTION_CALL);
     auto s = r.now();
     CHECK(Rig::lease(s, PROJECTION_ASSISTANT) == PROJECTION_LEASE_NONE);
+    CHECK(r.audio_lines({"asked Request role=Call mode=Gain"}) == 1);
+    // A call taken: media is ducked by the audio service's word alone, never by the manager
+    CHECK(Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_GRANTED);
+    sleep_ms(200);
+    CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_GRANTED);
+    r.say("duck Music");
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_DUCKED; }));
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"role\": \"media\"", "\"lease\": \"ducked\""}));
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"AUDIO_FOCUS_STATE_GAIN_TRANSIENT\""}));
     CHECK(r.until([](const ProjectionState& s) { return !s.calling; }, 6000));
     // The phone gives back all it held, then asks for media again
     CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_CALL) == PROJECTION_LEASE_NONE; }));
-    r.grant_when_asked(PROJECTION_MEDIA);
+    r.granted(PROJECTION_MEDIA);
     CHECK(r.lines({"focus_default"}) == 0);
 }
 
@@ -352,9 +400,9 @@ static void end_during_a_call_hangs_nothing_up() {
     Rig r;
     r.up("call.yaml");
     CHECK(r.ready());
-    r.grant_when_asked(PROJECTION_MEDIA);
+    r.granted(PROJECTION_MEDIA);
     CHECK(r.until([](const ProjectionState& s) { return s.calling; }, 6000));
-    r.grant_when_asked(PROJECTION_CALL);
+    r.granted(PROJECTION_CALL);
     CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"role\": \"call\""}));   // the stub has written all so far
     const int before = r.lines({"\"got\""});
     const auto a = r.ask<ProjectionAnswer>(ProjectionEnd{});
@@ -362,6 +410,9 @@ static void end_during_a_call_hangs_nothing_up() {
     CHECK(a.state.phase == PROJECTION_RELEASING);
     // PRJ-T03: every grant given back at once, before the bridge confirms
     for (size_t i = 0; i < a.state.roles_count; ++i) CHECK(a.state.roles[i].lease == PROJECTION_LEASE_NONE);
+    // and to the audio service: media's, the call's and System's (leases 1 to 3 in the order asked)
+    CHECK(r.until_audio({"asked Release lease="}, 3));
+    for (const char* l : {"lease=1", "lease=2", "lease=3"}) CHECK(r.audio_lines({"asked Release", l}) == 1);
     CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_IDLE; }));
     sleep_ms(200);
     if (r.lines({"\"got\""}) != before + 1) std::fprintf(stderr, "%s\n", read_file(r.log).c_str());
@@ -382,9 +433,10 @@ static void one_guidance() {
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 1", "NAV_FOCUS_NATIVE"}));
     CHECK(!r.now().nav_projected);
     CHECK(r.until([](const ProjectionState& s) { return s.next_turn.guiding; }, 3000));
-    r.grant_when_asked(PROJECTION_GUIDANCE);
+    r.granted(PROJECTION_GUIDANCE);
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 2", "\"AUDIO_FOCUS_STATE_GAIN_TRANSIENT\""}));
     CHECK(r.lines({"NAV_FOCUS_PROJECTED", "\"got\""}) == 0);
+    CHECK(r.audio_lines({"asked Request role=Navigation mode=GainTransientMayDuck duration=15000"}) == 1);
 }
 
 // Native navigation starting while the phone holds navigation's focus: the last started wins
@@ -429,13 +481,14 @@ static void killed_engine_gives_back_the_lease() {
     Rig r;
     r.up("session-start.yaml");
     CHECK(r.ready());
-    r.grant_when_asked(PROJECTION_MEDIA);
+    r.granted(PROJECTION_MEDIA);
     CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_GRANTED);
     r.stop_bridge();
     CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_FAILED; }));
     const auto s = r.now();
     CHECK(s.problem == PROJECTION_ENGINE);
     for (size_t i = 0; i < s.roles_count; ++i) CHECK(s.roles[i].lease == PROJECTION_LEASE_NONE);
+    CHECK(r.until_audio({"asked Release lease="}, 2));   // media's and System's, to the audio service
 }
 
 // standin/scripts/session-end.yaml: the phone gives back its focus and leaves; idle, nothing held, nothing kept
@@ -459,19 +512,50 @@ static void session_end() {
 // service's later word on a held lease goes to the bridge, which plays the role's stream by it; a lost one is silence
 static void ducked_is_a_grant_to_the_phone() {
     Rig r;
+    r.start_audio();
+    r.say("answer Music duck");   // granted, ducked under another source from the start
     r.up("session-start.yaml");
     CHECK(r.ready());
-    r.grant_when_asked(PROJECTION_MEDIA, PROJECTION_DUCKED);
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_DUCKED; }));
     CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 2", "\"AUDIO_FOCUS_STATE_GAIN\""}));
-    CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_DUCKED);
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_GRANTED).reason == PLUGIN_OK);
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"ducked\"", "\"role\": \"media\""}));
+    r.say("restore Music");
     CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"granted\"", "\"role\": \"media\""}));
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_LOST).reason == PLUGIN_OK);
-    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"lost\"", "\"role\": \"media\""}));
+    r.say("pause Music");   // another source paused it: silent, and it may come back
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_LOST; }));
+    r.say("restore Music");
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_GRANTED; }));
+    r.say("lose Music");    // revoked: the lease is over
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"lost\"", "\"role\": \"media\""}, 2));
     CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_LOST);
-    // Lost is not held: a further word is refused
-    CHECK(r.answer(PROJECTION_MEDIA, PROJECTION_GRANTED).reason == PLUGIN_REFUSED);
+    // A revoked lease is not held: a further word on it changes nothing
+    r.say("restore Music");
+    sleep_ms(300);
+    CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_LOST);
     CHECK(r.lines({"\"got\"", "\"focus_reply\"", "\"id\": 2"}) == 1);
+}
+
+// The audio service refuses media's lease: the phone is answered loss at once, not by the engine's default
+static void refused_is_loss() {
+    Rig r;
+    r.start_audio();
+    r.say("answer Music deny");
+    r.up("session-start.yaml");
+    CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 2", "\"AUDIO_FOCUS_STATE_LOSS\""}));
+    CHECK(Rig::lease(r.now(), PROJECTION_MEDIA) == PROJECTION_LOST);
+    sleep_ms(300);
+    CHECK(r.lines({"\"focus_default\": 2"}) == 0);
+}
+
+// The audio service goes away: what it granted is no more, each held role silent at once; a new one is asked anew
+static void audio_service_gone() {
+    Rig r;
+    r.up("session-start.yaml");
+    CHECK(r.ready());
+    r.granted(PROJECTION_MEDIA);
+    r.stop_audio();
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_LOST; }));
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"lost\"", "\"role\": \"media\""}));
 }
 
 static void generations() {
@@ -555,7 +639,7 @@ static void nothing_of_the_phone_in_the_log() {
     Rig r;
     r.up("guidance.yaml");
     CHECK(r.ready());
-    r.grant_when_asked(PROJECTION_GUIDANCE);
+    r.granted(PROJECTION_GUIDANCE);
     CHECK(r.until([](const ProjectionState& s) { return s.next_turn.guiding && text(s.next_turn.road) == "Stand-in road"; }));
     r.stop_bridge();
     r.start_bridge("session-start.yaml");
@@ -569,20 +653,22 @@ static void nothing_of_the_phone_in_the_log() {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
-        std::fprintf(stderr, "manager_test MANAGER STUB SCRIPTS [CASE]\n");
+    if (argc < 5) {
+        std::fprintf(stderr, "manager_test MANAGER STUB SCRIPTS AUDIO [CASE]\n");
         return 2;
     }
     char real[4096];
     manager_bin = realpath(argv[1], real) ? real : argv[1];
     stub_py = realpath(argv[2], real) ? real : argv[2];
     scripts = realpath(argv[3], real) ? real : argv[3];
+    audio_bin = realpath(argv[4], real) ? real : argv[4];
     signal(SIGPIPE, SIG_IGN);
     rt::TipcMux mux;   // the replies to our calls come in through the process's TIPC mux
     rt::set_process_mux(&mux);
     mux.start();
     const std::map<std::string, void (*)()> cases = {
         {"another_version", another_version},
+        {"audio_service_gone", audio_service_gone},
         {"call_is_the_call_role", call_is_the_call_role},
         {"car_readings", car_readings},
         {"ducked_is_a_grant_to_the_phone", ducked_is_a_grant_to_the_phone},
@@ -600,11 +686,12 @@ int main(int argc, char** argv) {
         {"not_a_message", not_a_message},
         {"nothing_of_the_phone_in_the_log", nothing_of_the_phone_in_the_log},
         {"one_guidance", one_guidance},
+        {"refused_is_loss", refused_is_loss},
         {"refused_without_a_session", refused_without_a_session},
         {"session_end", session_end},
         {"session_start", session_start},
     };
-    const char* only = argc > 4 ? argv[4] : std::getenv("PRJ_CASE");
+    const char* only = argc > 5 ? argv[5] : std::getenv("PRJ_CASE");
     int ran = 0;
     for (const auto& [name, fn] : cases) {
         if (only && *only && name != only) continue;

@@ -1,7 +1,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_test")
 
-# The manager's process against the stub of the bridge (tests/bridge): over TIPC, as the shell, the audio service and
-# Nina ask it. One case: PRJ_CASE=name, or the case's name after the three paths.
+# The manager's process against the stub of the bridge (tests/bridge) and a stand-in of the audio service (tests/audio):
+# over TIPC, as the shell and Nina ask it. One case: PRJ_CASE=name, or the case's name after the four paths.
 cc_test(
     name = "manager_test",
     size = "medium",
@@ -10,12 +10,14 @@ cc_test(
         "$(rootpath //apps/AndroidAutoPlugin/main:android_auto)",
         "$(rootpath //tests/bridge:stub_bridge.py)",
         "tests/bridge/scripts",
+        "$(rootpath //tests/audio:audio_standin)",
     ],
     copts = ["-Wall", "-Wextra", "-Wno-unused-parameter"],
     data = [
         "//apps/AndroidAutoPlugin/main:android_auto",
         "//tests/bridge:scripts",
         "//tests/bridge:stub_bridge.py",
+        "//tests/audio:audio_standin",
     ],
     env_inherit = ["PRJ_CASE"],
     # TIPC's names are the namespace's: nothing outside is met.

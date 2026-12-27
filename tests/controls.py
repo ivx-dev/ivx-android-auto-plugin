@@ -20,6 +20,7 @@ TOP = pathlib.Path(__file__).resolve().parent.parent
 BAZEL = shlex.split(os.environ.get("BAZEL", str(TOP / "scripts/bazel")))
 BAZEL_FLAGS = shlex.split(os.environ.get("BAZEL_FLAGS", ""))
 SESSION = "apps/AndroidAutoPlugin/impl/Session.cc"
+HANDLERS = "apps/AndroidAutoPlugin/impl/AndroidAutoPlugin_handlers.cc"
 
 # name: (file, the text, what it becomes, the test, the case)
 CONTROLS = {
@@ -47,7 +48,32 @@ CONTROLS = {
                      "//tests/service:manager_test", "end_during_a_call_hangs_nothing_up"),
     "late_answer_taken": (SESSION, "        return Said::Refused;   // nothing asked nor held",
                           "        (void)0;   // nothing asked nor held",
-                          "//tests/service:manager_test", "focus_not_answered"),
+                          "//tests/session:session_test", "focus_wait_ends_before_the_engine"),
+    # The audio service's node port (audiod/README.md): the engine is answered from its decisions alone
+    "engine_answered_before_the_service_decides": (HANDLERS, "        s.held[name] = Held{r.reply.lease, a.role, !prompt};",
+                                                   "        s.held[name] = Held{r.reply.lease, a.role, !prompt};\n        s.session->lease(a.role, kGranted);",
+                                                   "//tests/service:manager_test", "focus_not_answered"),
+    "refusal_left_to_the_engine": (HANDLERS, "            s.session->lease(a.role, kLost);\n            continue;",
+                                   "            continue;", "//tests/service:manager_test", "refused_is_loss"),
+    "role_not_named": (HANDLERS, "        put(m.role, name);", '        put(m.role, "Music");',
+                       "//tests/service:manager_test", "session_start"),
+    "prompt_asked_as_music": (HANDLERS, "        m.mode = prompt ? FOCUS(Mode, GAIN_MAY_DUCK) : FOCUS(Mode, GAIN);",
+                              "        m.mode = FOCUS(Mode, GAIN);", "//tests/service:manager_test", "one_guidance"),
+    "leases_kept_at_the_end": (SESSION, "    give_back(true);   // every lease is given back now", "    // every lease is given back now",
+                               "//tests/service:manager_test", "end_during_a_call_hangs_nothing_up"),
+    "release_never_sent": (HANDLERS, "                m.lease = h->second.lease;\n                rt::call<FocusAnswer>(s.audio->ref, m, 0, kAnswer);",
+                           "                m.lease = h->second.lease;", "//tests/service:manager_test", "killed_engine_gives_back_the_lease"),
+    "phone_release_takes_system": (SESSION, "        give_back(false);", "        give_back(true);",
+                                   "//tests/session:session_test", "audio_asked_and_given_back"),
+    "manager_ducks_for_a_call": (SESSION, "    set_lease(role, lease);\n    // The bridge plays each role's stream by its lease",
+                                 "    set_lease(role, lease);\n    if (role == CALL && lease == GRANTED && lease_of(MEDIA) == GRANTED) { set_lease(MEDIA, DUCKED); send(json::Object().set(\"command\", \"lease\").set(\"generation\", state_.generation).set(\"role\", \"media\").set(\"lease\", \"ducked\")); }\n    // The bridge plays each role's stream by its lease",
+                                 "//tests/service:manager_test", "call_is_the_call_role"),
+    "grants_outlive_the_service": (SESSION, "        else if (lease_of(r) == GRANTED || lease_of(r) == DUCKED) lease(r, LOST);\n", "",
+                                   "//tests/service:manager_test", "audio_service_gone"),
+    "revoked_lease_kept": (HANDLERS, "        case FOCUS(State, DENIED): l = kLost; s.held.erase(h); break;",
+                           "        case FOCUS(State, DENIED): l = kLost; break;", "//tests/service:manager_test", "ducked_is_a_grant_to_the_phone"),
+    "a_pause_is_the_end": (HANDLERS, "        case FOCUS(State, SUSPENDED): l = kLost; break;   // silent for a while; it may be restored",
+                           "        case FOCUS(State, SUSPENDED): l = kLost; s.held.erase(h); break;", "//tests/service:manager_test", "ducked_is_a_grant_to_the_phone"),
     "ducked_ducks_the_phone": (SESSION, 'const char* state = lease == LOST ? "AUDIO_FOCUS_STATE_LOSS"',
                                'const char* state = lease == LOST ? "AUDIO_FOCUS_STATE_LOSS" : lease == DUCKED ? "AUDIO_FOCUS_STATE_LOSS_TRANSIENT_CAN_DUCK"',
                                "//tests/service:manager_test", "ducked_is_a_grant_to_the_phone"),

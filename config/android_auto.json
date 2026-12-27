@@ -12,6 +12,7 @@
   },
   "aliases": {
     "process": "android_auto_plugin",
-    "view": "android_auto_view"
+    "view": "android_auto_view",
+    "ivx_audiod": "audio_port"
   }
 }

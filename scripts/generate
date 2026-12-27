@@ -11,6 +11,7 @@ pin=$(grep -A2 'module_name = "ivx_hmi"' MODULE.bazel | sed -n 's/.*commit = "\(
 [ "$(git -C "$HMI" rev-parse HEAD)" = "$pin" ] || { echo "generate: HMI is not at $pin" >&2; exit 2; }
 mkdir -p "$to/system"
 ln -sfn ../../common/system/ivx_plugin "$to/system/ivx_plugin"
+ln -sfn ../../../audiod/node/model "$to/system/ivxaudio"   # the audio service's node port
 cp -a system/android_auto "$to/system/"
 cp -a apps proto config qml plugin.yaml BUILD.bazel MODULE.bazel README.md .gitignore "$to/"   # the last three: the generator keeps them as they are
 python3 "$HMI/plugins/generate" plugins/android_auto

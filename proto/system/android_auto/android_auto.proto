@@ -114,11 +114,6 @@ message ProjectionMedia {
     bool play = 1;
 }
 
-message ProjectionLeaseAnswer {
-    ProjectionRole role = 1;
-    ProjectionLease lease = 2;
-}
-
 message ProjectionNativeGuidance {
     bool on = 1;
 }

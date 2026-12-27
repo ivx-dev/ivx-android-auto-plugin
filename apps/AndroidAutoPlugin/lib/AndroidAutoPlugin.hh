@@ -49,9 +49,15 @@ using ProjectionAnswer = system_android_auto_ProjectionAnswer;
 using ProjectionWithdraw = system_android_auto_ProjectionWithdraw;
 using ProjectionEnd = system_android_auto_ProjectionEnd;
 using ProjectionMedia = system_android_auto_ProjectionMedia;
-using ProjectionLeaseAnswer = system_android_auto_ProjectionLeaseAnswer;
 using ProjectionNativeGuidance = system_android_auto_ProjectionNativeGuidance;
 using ProjectionCar = system_android_auto_ProjectionCar;
+using FocusRequest = system_ivxaudio_FocusRequest;
+using FocusAnswer = system_ivxaudio_FocusAnswer;
+using FocusRenew = system_ivxaudio_FocusRenew;
+using FocusRelease = system_ivxaudio_FocusRelease;
+using FocusIntent = system_ivxaudio_FocusIntent;
+using CallRouteAsk = system_ivxaudio_CallRouteAsk;
+using FocusDecision = system_ivxaudio_FocusDecision;
 
 
 
@@ -180,6 +186,8 @@ public:
     // gets emitted once. handle_call/handle_cast dispatch by
     // request type, not by port.
 
+    void handle_cast(const FocusDecision& msg, AndroidAutoPluginState& s);
+
 
     ProjectionState handle_call(const ProjectionNow& req,
                                             AndroidAutoPluginState& s);
@@ -194,9 +202,6 @@ public:
                                             AndroidAutoPluginState& s);
 
     ProjectionAnswer handle_call(const ProjectionMedia& req,
-                                            AndroidAutoPluginState& s);
-
-    ProjectionAnswer handle_call(const ProjectionLeaseAnswer& req,
                                             AndroidAutoPluginState& s);
 
     ProjectionAnswer handle_call(const ProjectionNativeGuidance& req,

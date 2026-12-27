@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+# The audio service's node port with a host the test scripts (audio_standin.cc): the manager's tests ask it as they would
+# ask ivx-audiod.
+cc_binary(
+    name = "audio_standin",
+    testonly = True,
+    srcs = ["audio_standin.cc", "@ivx_hmi//audiod/node:libaudio_node"],
+    copts = ["-std=c++17", "-Wall", "-Wextra", "-Wno-unused-parameter"],
+    linkopts = ["-lpthread"],
+    deps = ["@ivx_hmi//audiod/node:interface"],
+)

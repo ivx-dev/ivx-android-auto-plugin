@@ -22,6 +22,9 @@ constexpr auto GRANTED = system_android_auto_ProjectionLease_ProjectionLease_PRO
 constexpr auto ASKED = system_android_auto_ProjectionLease_ProjectionLease_PROJECTION_ASKED;
 constexpr auto LEASE_NONE = system_android_auto_ProjectionLease_ProjectionLease_PROJECTION_LEASE_NONE;
 constexpr auto READY = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_READY;
+constexpr auto GUIDANCE = system_android_auto_ProjectionRole_ProjectionRole_PROJECTION_GUIDANCE;
+constexpr auto SYSTEM = system_android_auto_ProjectionRole_ProjectionRole_PROJECTION_SYSTEM;
+using Ask = prj::AudioAsk;
 
 Object msg(const std::string& text) {
     auto o = Object::parse(text);
@@ -185,12 +188,38 @@ void log_has_no_label() {
     CHECK(!has(log, "Stand-in"));
 }
 
+// What the audio service is asked: a lease when the phone asks its focus (a prompt's as such), System's for the
+// session; given back when the engine has answered by itself, when the phone gives its focus back (System stays the
+// session's), and at the end
+void audio_asked_and_given_back() {
+    auto s = ready();
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Request, SYSTEM, Ask::Mode::Gain}}));
+    s.event(msg(R"({"event":"focus","id":3,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Request, MEDIA, Ask::Mode::Gain}}));
+    s.event(msg(R"({"event":"focus","id":4,"kind":"audio","request":"AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK"})"), T0);
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Request, GUIDANCE, Ask::Mode::MayDuck}}));
+    s.tick(T0 + prj::kFocusWait);
+    const auto late = s.take_audio();
+    CHECK(late.size() == 2);
+    for (const auto& a : late) CHECK(a.kind == Ask::Kind::Release && (a.role == MEDIA || a.role == GUIDANCE));
+    s.event(msg(R"({"event":"focus","id":5,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0 + prj::kFocusWait);
+    s.take_audio();
+    CHECK(s.lease(MEDIA, GRANTED) == prj::Said::Ok);
+    CHECK(s.lease(SYSTEM, GRANTED) == prj::Said::Ok);
+    s.event(msg(R"({"event":"focus","id":6,"kind":"audio","request":"AUDIO_FOCUS_RELEASE"})"), T0 + prj::kFocusWait);
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Release, MEDIA, Ask::Mode::Gain}}));
+    CHECK(lease(s, SYSTEM) == GRANTED);
+    CHECK(s.end() == prj::Said::Ok);
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Release, SYSTEM, Ask::Mode::Gain}}));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> cases = {
         {"a_new_engine_ends_a_failure", a_new_engine_ends_a_failure},
         {"answered_in_time", answered_in_time},
+        {"audio_asked_and_given_back", audio_asked_and_given_back},
         {"focus_wait_ends_before_the_engine", focus_wait_ends_before_the_engine},
         {"hello_first", hello_first},
         {"json_reads_flat_objects", json_reads_flat_objects},
