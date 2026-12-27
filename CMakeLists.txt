@@ -1,6 +1,9 @@
 # For an image: a build with the target's own SDK, against a checkout of ivx-hmi (-DIVX_HMI). The engine and the bridge have their own.
 cmake_minimum_required(VERSION 3.25)
 project(ivx_plugin_android_auto LANGUAGES C CXX)
+if(NOT IVX_HMI)
+    message(FATAL_ERROR "-DIVX_HMI=<a checkout of ivx-hmi> is required")
+endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_SKIP_RPATH ON)
