@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""The bridge's controls: one rule broken at a time, and the case that checks it must fail.
+
+    python3 -I tests/controls.py            # from bridge/; every control, a build for each
+    python3 -I tests/controls.py NAME       # one
+
+Each control changes one file in place, runs its case (a unit case by --test_filter, or one of bridge_test.py's by
+BRIDGE_CASE), and writes the file back as it was, whatever happened. A control whose text is not there once, which does
+not build, or whose case still passes is reported, and the run ends with 1. Run by hand, not in CI. GPL-3.0-or-later.
+"""
+import os
+import pathlib
+import subprocess
+import sys
+
+TOP = pathlib.Path(__file__).resolve().parent.parent
+BAZEL = os.environ.get("BAZEL", str(TOP.parent / "scripts/bazel"))   # the repository's pinned Bazel, or BAZEL
+BAZEL_FLAGS = os.environ.get("BAZEL_FLAGS", "").split()
+S, H, M, K = "src/Session.cpp", "src/Session.hpp", "src/main.cpp", "src/Sockets.cpp"
+UNIT, E2E = "//:session_test", "//:bridge_test"
+
+# name: (file, the text, what it becomes, the test, the case)
+CONTROLS = {
+    "simple_face_gets_frames": (S, 'c->boolean("frames").value_or(false) && c->str("shown") == "full"', 'c->boolean("frames").value_or(false)',
+                                UNIT, "Fixture.frames_for_the_full_face_alone"),
+    "frames_kept_after_withdraw": (S, '        if (frames_) log("frames off");\n        frames_ = false;', '        if (frames_) log("frames off");',
+                                   E2E, "no_frames_without_the_full_face"),
+    "old_generation_adopted": (S, "if (generation_ == 0 && static_cast<uint32_t>(*g) > last_generation_)", "if (generation_ == 0)",
+                               E2E, "an_old_generation_is_never_sent"),
+    "touch_not_scaled": (S, "std::clamp(v / static_cast<double>(size), 0.0, 1.0)", "std::clamp(v, 0.0, 1.0)",
+                         E2E, "touch_scaled_and_another_generation_dropped"),
+    "touch_of_any_generation": (S, "!g || static_cast<uint32_t>(*g) != generation_ ||", "!g ||",
+                                E2E, "touch_scaled_and_another_generation_dropped"),
+    "stream_without_its_lease": (H, "phase_ == Phase::Session && generation_ != 0 && lease_[index(r)]; }", "phase_ == Phase::Session; }",
+                                 E2E, "a_role_stream_by_its_lease"),
+    "microphone_in_any_session": (H, "bool microphone_open() const { return role_open(Role::Call) || role_open(Role::Assistant); }",
+                                  "bool microphone_open() const { return in_session(); }",
+                                  E2E, "microphone_for_the_call_and_the_assistant"),
+    "view_gone_ends_the_bridge": (M, 'say("view gone: the session goes on");', 'say("view gone"); running = false;',
+                                  E2E, "the_view_closes_and_the_session_goes_on"),
+    "heartbeat_not_watched": (M, "if (heartbeat && Clock::now() - *heartbeat", "if (false && Clock::now() - *heartbeat",
+                              E2E, "the_engine_killed"),
+    "credential_not_read": (S, 'const bool missing = c->str("state") == "missing";', "const bool missing = false;",
+                            E2E, "no_credential_end_to_end"),
+    "label_in_the_log": (S, 'log("a phone is there, by " + transport_);', 'log("a phone is there, by " + transport_ + ": " + label_);',
+                         E2E, "nothing_of_the_phone_in_the_log"),
+    "road_in_the_log": (S, '    log("status " + channel + " " + message);', '    log("status " + channel + " " + message + " " + text);',
+                        UNIT, "Fixture.nothing_of_the_phone_in_the_log"),
+    "focus_kept_from_the_manager": (S, '    if (!connected_ || !hello_ok_) { log("focus request with no manager: the engine\'s default"); return; }',
+                                    "    return;", E2E, "focus_answered_through_the_manager"),
+    "frame_size_misstated": (K, '.set("width", f.width)', '.set("width", f.stride)', E2E, "frames_decoded_at_their_size"),
+    "next_road_not_read": (S, 'if (l.path == "steps.road.name" && road.empty()) road = l.value;', "(void)l;",
+                           UNIT, "Fixture.status_to_the_manager"),
+    "car_with_a_position": (S, 'R"("}, "night_mode": {"enabled": )"', 'R"("}, "location": {"latitude": 1}, "night_mode": {"enabled": )"',
+                            UNIT, "Fixture.the_car_at_each_session_and_never_a_position"),
+}
+
+
+def run(name):
+    file, old, new, target, case = CONTROLS[name]
+    path = TOP / file
+    was = path.read_text()
+    if was.count(old) != 1:
+        print(f"{name}: its text is not in {file} once: the control does not apply")
+        return False
+    select = [f"--test_filter={case}"] if target == UNIT else [f"--test_env=BRIDGE_CASE={case}"]
+    try:
+        path.write_text(was.replace(old, new))
+        r = subprocess.run([BAZEL] + BAZEL_FLAGS + ["test", target, "--nocache_test_results"] + select,
+                           cwd=TOP, capture_output=True, text=True)
+    finally:
+        path.write_text(was)
+    out = r.stdout + r.stderr
+    if "FAILED TO BUILD" in out or "Build did NOT complete successfully" in out:
+        print(f"{name}: does not build: the control does not apply")
+        return False
+    if r.returncode == 0:
+        print(f"{name}: {case} still passes: the control does not hold")
+        return False
+    print(f"{name}: {case} fails, as it must")
+    return True
+
+
+def main():
+    names = sys.argv[1:] or list(CONTROLS)
+    held = [run(n) for n in names]
+    print("controls: all hold" if all(held) else "controls: %d do not hold" % held.count(False))
+    return 0 if all(held) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

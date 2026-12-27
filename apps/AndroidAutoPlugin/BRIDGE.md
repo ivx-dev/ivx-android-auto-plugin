@@ -51,3 +51,23 @@ files, and sends the manager only the fields above. The manager parses nothing o
 
 The tests' stub of the bridge (tests/bridge/stub_bridge.py) speaks this protocol. It plays standin/scripts as the
 bridge would tell them.
+
+## Added with the bridge (WP02)
+
+What the bridge (`bridge/`) adds to the above. Nothing above changes, and the manager reads nothing new.
+
+- **The generation, on the bridge's side.** The bridge does not count sessions: the first of the manager's commands about a
+  session (`lease`, `present`, `withdraw`, `end` or `media`) with a generation higher than the last session's tells the
+  bridge its number. When a manager connects again, the bridge starts from none: it plays no stream and shows no picture
+  until the new manager says so, and replays `attached`, `negotiating` and `session` for a session that goes on.
+- **`lease` may carry `token`**, the audio service's token for the role's stream. The bridge sets it as PipeWire's
+  `ivx.aud.stream` on that stream (ivx-hmi audio/README.md, stream binding). The manager sends none yet.
+- **`ended` with `why: no_credential`** comes once when the engine says it has no head unit credential (engine patch 0009),
+  and then after each `attached`: the phone is not connected.
+- **`ended` with `why: engine`** comes when the engine's heartbeat stops (engine patch 0010). The bridge then ends with 3,
+  and the manager sees its socket close.
+- **`media`** is dropped by the bridge, with one log line: the engine takes no key from its frontend yet.
+- **The status messages** are read in protobuf's text format by the fields' paths, with the names of the engine's .proto
+  files: MediaPlaybackMetadata `song`, `artist`; MediaPlaybackStatus `state`; NavigationStatus `status`; NavigationState
+  `steps.road.name`, `steps.maneuver.type` of the first step; NavigationCurrentPosition `step_distance.distance.meters`;
+  PhoneStatus `calls.phone_state`. `turn` is the NavigationManeuver type's number. `calling` is sent when it changes.

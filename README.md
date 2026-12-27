@@ -19,7 +19,7 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | Folder | What | Licence |
 |---|---|---|
 | `engine/` | OpenAutoCore at `engine/PIN` (50e89c4), the credential cut, our patches in `patches/` | GPL-3.0 |
-| `bridge/` | (next) `ivx-prj-bridge` (IVX-PRJ-001 §3): the transport's frontend side, decode, frames to the view over the frame socket, sound to PipeWire per role | GPL-3.0 |
+| `bridge/` | `ivx-prj-bridge` (IVX-PRJ-001 §3, `bridge/README.md`): the transport's frontend side, GStreamer decode, frames to the view over the frame socket (`bridge/FRAMES.md`), sound to PipeWire per role | GPL-3.0 |
 | `standin/` | a stand-in engine (`standin/README.md`): our own clips and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
 | `system/` | the model: `system/android_auto/package.art` (plugin 29, `system.android_auto`) and its compositions | Apache-2.0 |
 | `apps/AndroidAutoPlugin/` | `ivx-prj-manager`, the model's Theia node (0xd0495301/29): the session's phases and generations, L8's grants, leases through the audio service, one guidance, one call, driving; the bridge's socket. `lib/` and `main/` are generated, `impl/` is ours | Apache-2.0 |
@@ -61,6 +61,8 @@ manager over TIPC in a network namespace of its own (`block-network`), as the sh
 | 0006 | one Bluetooth owner: no adapter properties, no profile; the RFCOMM socket handed over on IVX_AA_BT_HANDOFF; Wi-Fi from IVX_AA_WIFI_FILE; wireless off unless configured | done: built; without configuration it opens no port |
 | 0007 | IVX's own identity in service discovery; driver side from IVX_AA_DRIVER_POSITION (default LEFT); its files under IVX_AA_STATE_DIR | done: built |
 | 0008 | Bazel 9.1.0 (protobuf 33.4, rules_cc 0.2.17, rules_foreign_cc 0.15.1, capnp-cpp 1.5.0, boost 1.89, googletest 1.17.0.bcr.2, hermetic_cc_toolchain 4.3.0, the rest) | done: amd64 and arm64 built on 9.1.0 |
+| 0009 | the credential's state to the frontend (CONTROL `credential`: present or missing, and on `get_credential`), so the manager shows NO_CREDENTIAL instead of a handshake failing | done: built; the real engine with no files says missing (bridge/tests/engine_check.sh) |
+| 0010 | a heartbeat to the frontend every 500 ms, so a killed engine is seen | done: built; the bridge ends 2 s after the real engine is killed (engine_check.sh) |
 
     engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 9.1.0, as every IVX repository
     engine/check-no-credential.sh /tmp/engine /tmp/engine/bazel-bin/openautocore

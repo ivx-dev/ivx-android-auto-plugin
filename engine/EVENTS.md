@@ -61,6 +61,21 @@ show it:
   takes them out of upstream's debug logs for notifications, the media browser and Bluetooth. The frontend must not log
   `text` either.
 
+## The credential (engine patch 0009)
+
+**credential, engine to frontend, on CONTROL.** After the configuration, and when the frontend sends
+`{"action":"get_credential"}`:
+
+    {"action":"credential","state":"missing"}
+
+`present` when both files that IVX_AA_CERT_FILE and IVX_AA_KEY_FILE name can be opened (they are only opened, never read,
+here), else `missing`. Without the credential a phone fails in the handshake, so the frontend takes none.
+
+## The heartbeat (engine patch 0010)
+
+**heartbeat (7), engine to frontend.** `{}` every 500 ms from the engine's main loop, once its configuration is there. A
+killed engine sends no end and leaves its shared memory behind; the frontend knows it is gone when the heartbeat stops.
+
 ## Settings the patches read
 
 | variable | patch | meaning |

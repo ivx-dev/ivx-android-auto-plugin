@@ -1,0 +1,23 @@
+IVX engine patch 0010: a heartbeat to the frontend every 500 ms (M5 WP02).
+A killed engine sends no end and leaves its shared memory behind, so the frontend cannot tell from the transport that it is
+gone. The engine's main loop sends HEARTBEAT ("{}") every 500 ms once its configuration is there; the bridge reports the
+engine gone after 2 s without one and ends, and Theia starts the two again.
+
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -365,7 +365,15 @@
+ 
+     deviceManager.start();
+ 
++    // IVX (engine patch 0010): a heartbeat every 500 ms, so that the frontend knows when the engine is gone (killed, it
++    // sends no end); the shared memory alone does not tell it.
++    auto lastHeartbeat = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+     while (gRunning.load()) {
++        if (transport && transport->isRunning() &&
++            std::chrono::steady_clock::now() - lastHeartbeat >= std::chrono::milliseconds(500)) {
++            transport->send(buzz::wire::MsgType::HEARTBEAT, 0, "{}", 2);
++            lastHeartbeat = std::chrono::steady_clock::now();
++        }
+         app->poll();
+         deviceManager.pollDevices();
+         std::this_thread::sleep_for(std::chrono::milliseconds(100));
