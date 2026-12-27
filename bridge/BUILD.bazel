@@ -1,0 +1,28 @@
+# Copyright 2026 the IVX authors. GPL-3.0-or-later.
+# ivx-prj-bridge (README.md here).
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The rules alone: no socket, transport nor GStreamer
+cc_library(
+    name = "rules",
+    srcs = ["src/Json.cpp", "src/Session.cpp", "src/TextFormat.cpp"],
+    hdrs = ["src/Json.hpp", "src/Session.hpp", "src/TextFormat.hpp"],
+    strip_include_prefix = "src",
+)
+
+cc_binary(
+    name = "ivx-prj-bridge",
+    srcs = ["src/Media.cpp", "src/Media.hpp", "src/Sockets.cpp", "src/Sockets.hpp", "src/main.cpp"],
+    deps = [
+        ":rules",
+        "@gstreamer",
+        "@open_auto_transport",
+    ],
+)
+
+[cc_test(
+    name = t,
+    srcs = ["tests/%s.cpp" % t],
+    deps = [":rules", "@googletest//:gtest_main"],
+) for t in ["session_test", "textformat_test"]]

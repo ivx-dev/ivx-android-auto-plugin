@@ -1,0 +1,246 @@
+// Copyright 2026 the IVX authors. GPL-3.0-or-later (ivx-android-auto-plugin, LICENSE).
+//
+// ivx-prj-bridge (IVX-PRJ-001 §3): the engine's frontend. OpenAutoTransport side B to the engine; the control socket to
+// the manager (../apps/AndroidAutoPlugin/BRIDGE.md); the frame socket to the view (FRAMES.md); each role's sound to
+// PipeWire.
+//
+//   ivx-prj-bridge [--control PATH] [--frames PATH] [--video WxH] [--decoder ELEMENT] [--convert DESCRIPTION]
+//                  [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
+//
+// The transport's shared memory is IVX_AA_TRANSPORT_NAME's (transport patch 0002), as the engine's. When the engine's
+// heartbeat stops (engine patch 0010) the bridge tells the manager and ends with 3: Theia starts the two again.
+
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <deque>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include <gst/gst.h>
+#include <open_auto_transport/transport.hpp>
+
+#include "Media.hpp"
+#include "Session.hpp"
+#include "Sockets.hpp"
+
+namespace {
+
+using namespace ivx::bridge;
+using buzz::wire::MsgType;
+using Clock = std::chrono::steady_clock;
+
+std::atomic<bool> running{true};
+void stop_signal(int) { running = false; }
+
+void say(const std::string& line) { std::cerr << "ivx-prj-bridge: " << line << std::endl; }
+
+uint64_t now_us() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());
+}
+
+struct Options {
+    std::string control = "/run/ivx-plugins/android-auto/bridge.sock";
+    std::string frames = "/run/ivx-plugins/android-auto/frames.sock";
+    Settings settings;
+    std::string decoder = "avdec_h264";
+    std::string convert = "videoconvert ! video/x-raw,format=BGRx";
+    std::string audio_sink = "pipewiresink";
+    std::string audio_source = "pipewiresrc";
+    int heartbeat_loss_ms = 2000;
+};
+
+bool options(int argc, char** argv, Options& o) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (i + 1 >= argc) return false;
+        const std::string v = argv[++i];
+        if (a == "--control") o.control = v;
+        else if (a == "--frames") o.frames = v;
+        else if (a == "--decoder") o.decoder = v;
+        else if (a == "--convert") o.convert = v;
+        else if (a == "--audio-sink") o.audio_sink = v;
+        else if (a == "--audio-source") o.audio_source = v;
+        else if (a == "--heartbeat-loss") o.heartbeat_loss_ms = std::stoi(v);
+        else if (a == "--video") {
+            unsigned w = 0, h = 0;
+            if (std::sscanf(v.c_str(), "%ux%u", &w, &h) != 2 || !Settings::size_known(w, h)) return false;
+            o.settings.width = w;
+            o.settings.height = h;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+// What the transport's thread hands the main loop: the engine's words, never its data
+struct Inbox {
+    std::mutex mu;
+    std::deque<std::pair<MsgType, std::string>> items;
+    int wake = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    void put(MsgType t, const void* d, size_t n) {
+        {
+            std::lock_guard lk(mu);
+            items.emplace_back(t, std::string(static_cast<const char*>(d), n));
+        }
+        const uint64_t one = 1;
+        (void)!::write(wake, &one, sizeof one);
+    }
+    std::deque<std::pair<MsgType, std::string>> take() {
+        uint64_t n;
+        (void)!::read(wake, &n, sizeof n);
+        std::lock_guard lk(mu);
+        return std::exchange(items, {});
+    }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Options o;
+    if (!options(argc, argv, o)) {
+        std::cerr << "usage: ivx-prj-bridge [--control PATH] [--frames PATH] [--video 800x480|1280x720|1920x1080] [--decoder ELEMENT]\n"
+                     "                      [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]\n";
+        return 64;
+    }
+    gst_init(&argc, &argv);
+    std::signal(SIGTERM, stop_signal);
+    std::signal(SIGINT, stop_signal);
+
+    Session session(o.settings);
+    Server control(o.control);
+    Frames frames(o.frames);
+    std::string error;
+    if (!control.listen(error) || !frames.listen(error)) { say("cannot listen: " + error); return 2; }
+
+    // What the data plane reads, set by the main loop after each change of the session
+    std::atomic<uint32_t> generation{0};
+    std::atomic<bool> show{false}, up{false};
+    std::atomic<int> media_role{static_cast<int>(Role::Media)};
+
+    buzz::autoapp::Transport::Transport transport;
+    Video video(o.decoder, o.convert, [&](const Frame& f) { frames.offer(f, generation, show); });
+    Audio audio(o.audio_sink, o.audio_source, [&](const void* d, size_t n) {
+        if (up) transport.send(MsgType::MICROPHONE_AUDIO, now_us(), d, n);
+    });
+    if (!video.start(error)) { say("no decoder: " + error); return 2; }
+
+    Inbox inbox;
+    transport.setHandler([](uint64_t, const void*, size_t) {});
+    transport.addTypeHandler(MsgType::VIDEO, [&](uint64_t, const void* d, size_t n) { video.push(d, n); });
+    const auto sound = [&](MsgType t, Role r) {
+        transport.addTypeHandler(t, [&audio, &media_role, r, t](uint64_t ts, const void* d, size_t n) {
+            if (ts == 0) return;   // the stream's configuration (EVENTS.md): the format is the one the bridge offered
+            audio.push(t == MsgType::MEDIA_AUDIO ? static_cast<Role>(media_role.load()) : r, d, n);
+        });
+    };
+    sound(MsgType::MEDIA_AUDIO, Role::Media);
+    sound(MsgType::GUIDANCE_AUDIO, Role::Guidance);
+    sound(MsgType::SYSTEM_AUDIO, Role::System);
+    sound(MsgType::TELEPHONY_AUDIO, Role::Call);
+    for (const MsgType t : {MsgType::CONTROL, MsgType::FOCUS_REQUEST, MsgType::STATUS, MsgType::CONFIGURATION, MsgType::HEARTBEAT})
+        transport.addTypeHandler(t, [&inbox, t](uint64_t, const void* d, size_t n) { inbox.put(t, d, n); });
+
+    // The engine may come later than the bridge: side B is tried until it is there
+    std::thread connector([&] {
+        while (running && !transport.startAsB(std::chrono::milliseconds(500))) {}
+        if (running) {
+            up = true;
+            inbox.put(MsgType::LOG, "up", 2);
+        }
+    });
+
+    const auto flush = [&] {
+        for (const auto& m : session.take_to_manager()) control.send(m);
+        if (up) {
+            for (const auto& e : session.take_to_engine()) {
+                const MsgType t = e.type == ToEngine::Control ? MsgType::CONTROL
+                                  : e.type == ToEngine::Sensor ? MsgType::SENSOR
+                                  : e.type == ToEngine::FocusReply ? MsgType::FOCUS_REPLY
+                                                                   : MsgType::CONFIGURATION;
+                transport.send(t, now_us(), e.body.data(), e.body.size());
+            }
+        }
+        for (const auto& l : session.take_log()) say(l);
+        generation = session.generation();
+        show = session.frames_on();
+        media_role = static_cast<int>(session.media_audio_role());
+        std::array<bool, 5> open{};
+        for (const Role r : kRoles) open[static_cast<size_t>(r)] = session.role_open(r);
+        audio.apply(open, session.microphone_open(), session.tokens());
+    };
+
+    say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", decoder " + o.decoder);
+    std::optional<Clock::time_point> heartbeat;
+    int code = 0;
+    while (running) {
+        pollfd p[5] = {{control.listening(), POLLIN, 0}, {control.peer(), POLLIN, 0}, {frames.listening(), POLLIN, 0},
+                       {frames.peer(), POLLIN, 0}, {inbox.wake, POLLIN, 0}};
+        ::poll(p, 5, 100);
+        if (p[0].revents & POLLIN && control.accept()) session.manager_connected();
+        if (p[1].fd >= 0 && p[1].revents) {
+            if (const auto m = control.receive()) {
+                if (!m->empty()) session.manager_packet(*m);
+            } else {
+                session.manager_gone();
+            }
+        }
+        if (p[2].revents & POLLIN && frames.accept()) say("view connected");
+        if (p[3].fd >= 0 && p[3].revents) {
+            if (const auto m = frames.receive()) {
+                if (!m->empty())
+                    if (const auto t = session.view_touch(*m); t && up)
+                        transport.sendTouch(now_us(), {t->x, t->y, t->pointer, t->action});
+            } else {
+                say("view gone: the session goes on");
+            }
+        }
+        if (p[4].revents & POLLIN) {
+            for (const auto& [type, body] : inbox.take()) {
+                switch (type) {
+                    case MsgType::LOG:   // the transport is up: the configuration and the device list at once, not only when asked
+                        say("engine's transport up");
+                        session.engine_configuration_requested();
+                        session.engine_control(R"({"action":"none"})");
+                        if (up) transport.send(MsgType::CONTROL, 0, R"({"action":"get_devices"})", 25);
+                        break;
+                    case MsgType::CONFIGURATION:
+                        if (body.find("request_config") != std::string::npos) session.engine_configuration_requested();
+                        break;
+                    case MsgType::CONTROL: session.engine_control(body); break;
+                    case MsgType::FOCUS_REQUEST: session.engine_focus_request(body); break;
+                    case MsgType::STATUS: session.engine_status(body); break;
+                    case MsgType::HEARTBEAT:
+                        if (!heartbeat) say("engine's heartbeat heard");
+                        heartbeat = Clock::now();
+                        break;
+                    default: break;
+                }
+            }
+        }
+        if (heartbeat && Clock::now() - *heartbeat > std::chrono::milliseconds(o.heartbeat_loss_ms)) {
+            session.engine_lost();
+            flush();
+            code = 3;
+            break;
+        }
+        flush();
+    }
+    running = false;
+    if (connector.joinable()) connector.join();
+    video.stop();
+    say("frames sent " + std::to_string(frames.sent()) + ", dropped " + std::to_string(frames.dropped()) + "; decoded " +
+        std::to_string(video.decoded()) + "; touches dropped " + std::to_string(session.touches_dropped()));
+    if (up) transport.stop();
+    return code;
+}

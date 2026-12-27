@@ -1,0 +1,2 @@
+# Copyright 2026 the IVX authors. GPL-3.0-or-later.
+exports_files(glob(["transport_patches/*.patch"]))

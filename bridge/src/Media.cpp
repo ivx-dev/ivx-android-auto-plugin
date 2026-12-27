@@ -1,0 +1,252 @@
+// Copyright 2026 the IVX authors. GPL-3.0-or-later (ivx-android-auto-plugin, LICENSE).
+#include "Media.hpp"
+
+#include <gst/allocators/gstdmabuf.h>
+#include <gst/app/gstappsink.h>
+#include <gst/app/gstappsrc.h>
+#include <gst/gst.h>
+#include <gst/video/video.h>
+
+#include <cstring>
+
+namespace ivx::bridge {
+
+namespace {
+
+GstElement* launch(const std::string& description, std::string& error) {
+    GError* e = nullptr;
+    GstElement* p = gst_parse_launch(description.c_str(), &e);
+    if (e) {
+        error = e->message;
+        g_error_free(e);
+        if (p) gst_object_unref(p);
+        return nullptr;
+    }
+    return p;
+}
+
+GstElement* child(GstElement* pipeline, const char* name) { return gst_bin_get_by_name(GST_BIN(pipeline), name); }
+
+}  // namespace
+
+// ---- video ---------------------------------------------------------------------------------------------------------
+
+Video::Video(std::string decoder, std::string convert, Sink sink)
+    : decoder_(std::move(decoder)), convert_(std::move(convert)), sink_(std::move(sink)) {}
+
+Video::~Video() { stop(); }
+
+bool Video::start(std::string& error) {
+    const std::string d = "appsrc name=src is-live=true do-timestamp=true format=time "
+                          "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! " +
+                          decoder_ + (convert_.empty() ? "" : " ! " + convert_) +
+                          " ! appsink name=sink sync=false max-buffers=2 drop=true";
+    pipeline_ = launch(d, error);
+    if (!pipeline_) return false;
+    src_ = child(pipeline_, "src");
+    appsink_ = child(pipeline_, "sink");
+    if (!src_ || !appsink_) { error = "the decoding pipeline has no src or sink"; return false; }
+    g_object_set(src_, "max-bytes", static_cast<guint64>(8 << 20), "block", FALSE, nullptr);
+    if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+        error = "the decoding pipeline does not start";
+        return false;
+    }
+    running_ = true;
+    puller_ = std::thread([this] { pull(); });
+    return true;
+}
+
+void Video::push(const void* data, size_t size) {
+    if (!running_ || !size) return;
+    GstBuffer* b = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(b, 0, data, size);
+    if (gst_app_src_push_buffer(GST_APP_SRC(src_), b) == GST_FLOW_OK) ++pushed_;
+}
+
+void Video::pull() {
+    while (running_) {
+        GstSample* s = gst_app_sink_try_pull_sample(GST_APP_SINK(appsink_), 100 * GST_MSECOND);
+        if (!s) continue;
+        GstBuffer* b = gst_sample_get_buffer(s);
+        GstVideoInfo info;
+        if (b && gst_video_info_from_caps(&info, gst_sample_get_caps(s))) {
+            Frame f;
+            f.width = GST_VIDEO_INFO_WIDTH(&info);
+            f.height = GST_VIDEO_INFO_HEIGHT(&info);
+            f.stride = GST_VIDEO_INFO_PLANE_STRIDE(&info, 0);
+            f.format = gst_video_format_to_string(GST_VIDEO_INFO_FORMAT(&info));
+            if (const GstVideoMeta* m = gst_buffer_get_video_meta(b)) f.stride = m->stride[0];
+            GstMemory* mem = gst_buffer_n_memory(b) == 1 ? gst_buffer_peek_memory(b, 0) : nullptr;
+            if (mem && gst_is_dmabuf_memory(mem)) {
+                gsize offset = 0;
+                f.size = gst_memory_get_sizes(mem, &offset, nullptr);
+                f.offset = offset;
+                f.dmabuf = gst_dmabuf_memory_get_fd(mem);
+                ++decoded_;
+                sink_(f);
+            } else {
+                GstMapInfo map;
+                if (gst_buffer_map(b, &map, GST_MAP_READ)) {
+                    f.data = map.data;
+                    f.size = map.size;
+                    ++decoded_;
+                    sink_(f);
+                    gst_buffer_unmap(b, &map);
+                }
+            }
+        }
+        gst_sample_unref(s);
+    }
+}
+
+void Video::stop() {
+    if (!pipeline_) return;
+    running_ = false;
+    if (puller_.joinable()) puller_.join();
+    gst_element_set_state(pipeline_, GST_STATE_NULL);
+    if (src_) gst_object_unref(src_);
+    if (appsink_) gst_object_unref(appsink_);
+    gst_object_unref(pipeline_);
+    pipeline_ = src_ = appsink_ = nullptr;
+}
+
+// ---- sound ---------------------------------------------------------------------------------------------------------
+
+AudioFormat format_of(Role r) {
+    // As the bridge's configuration offers them to the phone (Session.cpp): media 48 kHz stereo, the others 16 kHz
+    // mono. The assistant plays the phone's media stream (Session::media_audio_role).
+    switch (r) {
+        case Role::Media:
+        case Role::Assistant: return {48000, 2};
+        default: return {16000, 1};
+    }
+}
+
+namespace {
+
+const char* media_role(Role r) {
+    switch (r) {
+        case Role::Media: return "Music";
+        case Role::Guidance: return "Navigation";
+        case Role::System: return "Notification";
+        case Role::Call: return "Communication";
+        case Role::Assistant: return "Assistant";
+    }
+    return "Music";
+}
+
+// PipeWire's properties of a stream: its role for the policy (media.role), the bridge's own name of it, and the audio
+// service's token when the manager gave one (ivx-hmi audio/README.md: stream binding)
+void properties(GstElement* e, const char* role_word, const char* role, const std::string& token) {
+    if (!e || !g_object_class_find_property(G_OBJECT_GET_CLASS(e), "stream-properties")) return;
+    GstStructure* p = gst_structure_new("props", "media.role", G_TYPE_STRING, role, "application.name", G_TYPE_STRING, "ivx-prj-bridge",
+                                        "node.name", G_TYPE_STRING, (std::string("ivx-prj-") + role_word).c_str(), "ivx.prj.role",
+                                        G_TYPE_STRING, role_word, nullptr);
+    if (!token.empty()) gst_structure_set(p, "ivx.aud.stream", G_TYPE_STRING, token.c_str(), nullptr);
+    g_object_set(e, "stream-properties", p, nullptr);
+    gst_structure_free(p);
+}
+
+}  // namespace
+
+struct Audio::Stream {
+    GstElement* pipeline = nullptr;
+    GstElement* src = nullptr;    // appsrc of a playing stream
+    GstElement* sink = nullptr;   // appsink of the microphone
+    std::thread puller;
+    std::atomic<bool> running{false};
+
+    ~Stream() {
+        running = false;
+        if (puller.joinable()) puller.join();
+        if (pipeline) gst_element_set_state(pipeline, GST_STATE_NULL);
+        if (src) gst_object_unref(src);
+        if (sink) gst_object_unref(sink);
+        if (pipeline) gst_object_unref(pipeline);
+    }
+};
+
+Audio::Audio(std::string sink, std::string source, Microphone mic) : sink_(std::move(sink)), source_(std::move(source)), mic_(std::move(mic)) {}
+
+Audio::~Audio() {
+    std::lock_guard lk(mu_);
+    for (auto& s : streams_) s.reset();
+    capture_.reset();
+}
+
+void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::map<Role, std::string>& tokens) {
+    std::lock_guard lk(mu_);
+    for (const Role r : kRoles) {
+        auto& s = streams_[static_cast<size_t>(r)];
+        if (!open[static_cast<size_t>(r)]) { s.reset(); continue; }
+        if (s) continue;
+        const AudioFormat f = format_of(r);
+        std::string error;
+        // Never mixed here: each role is a stream of its own, and the audio service's policy places it (§6.4)
+        const std::string d = "appsrc name=src is-live=true do-timestamp=true format=time caps=audio/x-raw,format=S16LE,layout=interleaved,rate=" +
+                              std::to_string(f.rate) + ",channels=" + std::to_string(f.channels) +
+                              " ! queue leaky=downstream max-size-time=200000000 max-size-buffers=0 max-size-bytes=0 ! audioconvert ! "
+                              "audioresample ! " + sink_ + " name=out";
+        auto n = std::make_unique<Stream>();
+        n->pipeline = launch(d, error);
+        if (!n->pipeline) continue;
+        n->src = child(n->pipeline, "src");
+        GstElement* out = child(n->pipeline, "out");
+        const auto t = tokens.find(r);
+        properties(out, word(r), media_role(r), t == tokens.end() ? std::string() : t->second);
+        if (out) gst_object_unref(out);
+        g_object_set(n->src, "max-bytes", static_cast<guint64>(1 << 20), "block", FALSE, nullptr);
+        gst_element_set_state(n->pipeline, GST_STATE_PLAYING);
+        s = std::move(n);
+    }
+    if (!microphone) { capture_.reset(); return; }
+    if (capture_) return;
+    std::string error;
+    const std::string d = source_ + " name=in ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,layout=interleaved,rate=16000,channels=1 ! "
+                                    "appsink name=sink sync=false max-buffers=50 drop=true";
+    auto n = std::make_unique<Stream>();
+    n->pipeline = launch(d, error);
+    if (!n->pipeline) return;
+    n->sink = child(n->pipeline, "sink");
+    GstElement* in = child(n->pipeline, "in");
+    properties(in, "microphone", "Communication", {});
+    if (in) gst_object_unref(in);
+    gst_element_set_state(n->pipeline, GST_STATE_PLAYING);
+    n->running = true;
+    Stream* raw = n.get();
+    n->puller = std::thread([this, raw] {
+        while (raw->running) {
+            GstSample* s = gst_app_sink_try_pull_sample(GST_APP_SINK(raw->sink), 100 * GST_MSECOND);
+            if (!s) continue;
+            GstMapInfo map;
+            GstBuffer* b = gst_sample_get_buffer(s);
+            if (b && gst_buffer_map(b, &map, GST_MAP_READ)) {
+                mic_(map.data, map.size);
+                gst_buffer_unmap(b, &map);
+            }
+            gst_sample_unref(s);
+        }
+    });
+    capture_ = std::move(n);
+}
+
+void Audio::push(Role r, const void* data, size_t size) {
+    std::lock_guard lk(mu_);
+    auto& s = streams_[static_cast<size_t>(r)];
+    if (!s || !s->src || !size) { ++dropped_; return; }
+    GstBuffer* b = gst_buffer_new_allocate(nullptr, size, nullptr);
+    gst_buffer_fill(b, 0, data, size);
+    gst_app_src_push_buffer(GST_APP_SRC(s->src), b);
+}
+
+bool Audio::open(Role r) const {
+    std::lock_guard lk(mu_);
+    return streams_[static_cast<size_t>(r)] != nullptr;
+}
+
+bool Audio::microphone() const {
+    std::lock_guard lk(mu_);
+    return capture_ != nullptr;
+}
+
+}  // namespace ivx::bridge

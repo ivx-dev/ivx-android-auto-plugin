@@ -1,0 +1,33 @@
+# Copyright 2026 the IVX authors. GPL-3.0-or-later (ivx-android-auto-plugin, LICENSE).
+# ivx-prj-bridge (IVX-PRJ-001 §3): the engine's frontend side. A module of its own, as the engine and the stand-in are:
+# it links the GPL transport, and nothing of it is linked into the manager (../apps, Apache-2.0).
+module(name = "ivx_aa_bridge", version = "0.1.0")
+
+bazel_dep(name = "rules_cc", version = "0.2.18")
+bazel_dep(name = "rules_shell", version = "0.7.1")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+bazel_dep(name = "capnp-cpp", version = "1.5.0")
+bazel_dep(name = "boost.asio", version = "1.89.0.bcr.2")
+bazel_dep(name = "boost.interprocess", version = "1.89.0.bcr.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "open_auto_transport", version = "0.0.28")
+
+# The transport as the engine and the stand-in have it: v0.0.28 with IVX's patches (../engine/patches/transport).
+git_override(
+    module_name = "open_auto_transport",
+    remote = "https://github.com/buzzcola3/OpenAutoTransport.git",
+    tag = "v0.0.28",
+    patches = [
+        "//third_party:transport_patches/0001-ivx-message-types.patch",
+        "//third_party:transport_patches/0002-shm-name-from-env.patch",
+    ],
+    patch_strip = 1,
+)
+
+# GStreamer (decode, and PipeWire's own elements for the sound) as the machine has it: pkg-config, nothing fetched.
+# The target's image builds the bridge with its own GStreamer (yocto/, with the system part).
+host = use_repo_rule("//third_party:host_pkg.bzl", "host_pkg")
+host(
+    name = "gstreamer",
+    modules = ["gstreamer-1.0", "gstreamer-app-1.0", "gstreamer-allocators-1.0", "gstreamer-video-1.0"],
+)

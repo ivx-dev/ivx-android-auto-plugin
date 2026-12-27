@@ -1,0 +1,4 @@
+build --cxxopt=-std=c++20
+build --incompatible_strict_action_env
+build --repository_disable_download
+test --test_output=errors
