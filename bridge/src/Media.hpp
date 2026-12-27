@@ -74,11 +74,14 @@ public:
 
 private:
     struct Stream;
+    struct Capture;
     std::string sink_, source_;
     Microphone mic_;
     mutable std::mutex mu_;
     std::array<std::unique_ptr<Stream>, 5> streams_;
-    std::unique_ptr<Stream> capture_;
+    // The microphone runs on a thread of its own: PipeWire's source waits in its start until the graph links it, and
+    // the control plane never waits for that. Closed, it sends nothing more at once; its thread ends when its start does.
+    std::shared_ptr<Capture> capture_;
     std::atomic<uint64_t> dropped_{0};
 };
 

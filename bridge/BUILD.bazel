@@ -26,3 +26,24 @@ cc_binary(
     srcs = ["tests/%s.cpp" % t],
     deps = [":rules", "@googletest//:gtest_main"],
 ) for t in ["session_test", "textformat_test"]]
+
+# The bridge between the stand-in engine and stubs of the manager and the view, with a private PipeWire (the machine's
+# pipewire and pw-dump). About 45 s.
+sh_test(
+    name = "bridge_test",
+    size = "medium",
+    srcs = ["tests/run.sh"],
+    args = [
+        "$(rootpath :ivx-prj-bridge)",
+        "$(rootpath @ivx_aa_standin//:standin)",
+        "$(rootpath tests/bridge_test.py)",
+        "$(rootpath tests/scripts/frames.yaml)",
+        "$(rootpaths @ivx_aa_standin//:clips)",
+    ],
+    data = [
+        "tests/bridge_test.py",
+        ":ivx-prj-bridge",
+        "@ivx_aa_standin//:clips",
+        "@ivx_aa_standin//:standin",
+    ] + glob(["tests/scripts/*.yaml"]),
+)

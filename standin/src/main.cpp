@@ -7,12 +7,18 @@
 //
 // It writes one JSON line per thing it sends or receives on stdout, for tests and for a person reading along. The shared
 // memory's name is IVX_AA_TRANSPORT_NAME's (transport patch 0002), else the engine's own.
+//
+// As the patched engine, it sends a heartbeat every 500 ms (engine patch 0010) and says whether it has the head unit's
+// credential (0009). The stand-in needs none: it says "missing" only when IVX_AA_CERT_FILE or IVX_AA_KEY_FILE is given and
+// names no readable file, as the engine does; with neither given it says "present".
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -83,7 +89,24 @@ struct Player {
     std::map<uint64_t, std::string> replies;  // focus id -> the frontend's reply
     uint64_t nextFocusId = 1;
     std::atomic<bool> connected{false};
+    std::atomic<bool> beating{false};
     std::vector<std::thread> streams;
+    std::thread heart;
+
+    // As engine patch 0009: both files readable, or the credential is missing
+    static std::string credentialState() {
+        const char* cert = std::getenv("IVX_AA_CERT_FILE");
+        const char* key = std::getenv("IVX_AA_KEY_FILE");
+        if (!cert && !key) return "present";   // the stand-in needs none
+        const auto readable = [](const char* p) { return p && *p && std::ifstream(p).good(); };
+        return readable(cert) && readable(key) ? "present" : "missing";
+    }
+
+    void credential() {
+        const std::string state = credentialState();
+        send(MsgType::CONTROL, 0, "{\"action\":\"credential\",\"state\":\"" + state + "\"}");
+        say("credential", "\"state\":" + quote(state));
+    }
 
     void listen() {
         transport.addTypeHandler(MsgType::CONFIGURATION, [this](uint64_t, const void* d, size_t n) {
@@ -104,8 +127,24 @@ struct Player {
             const auto action = field(s, "action");
             say("control_received", "\"action\":" + quote(action));
             if (action == "get_devices" || action == "scan_devices") deviceList();
+            if (action == "get_credential") credential();
         });
-        transport.addTypeHandler(MsgType::TOUCH, [](uint64_t, const void*, size_t n) { say("touch_received", "\"bytes\":" + std::to_string(n)); });
+        transport.addTypeHandler(MsgType::TOUCH, [](uint64_t, const void* d, size_t n) {
+            // what the engine reads (InputSourceHandler::onTouchEvent): x, y in 0..1, the pointer, the action
+            std::string rest = "\"bytes\":" + std::to_string(n);
+            if (n == 16) {
+                float x, y;
+                uint32_t pointer, action;
+                std::memcpy(&x, d, 4);
+                std::memcpy(&y, static_cast<const char*>(d) + 4, 4);
+                std::memcpy(&pointer, static_cast<const char*>(d) + 8, 4);
+                std::memcpy(&action, static_cast<const char*>(d) + 12, 4);
+                char b[96];
+                std::snprintf(b, sizeof b, ",\"x\":%.4f,\"y\":%.4f,\"pointer\":%u,\"action\":%u", x, y, pointer, action);
+                rest += b;
+            }
+            say("touch_received", rest);
+        });
         transport.addTypeHandler(MsgType::SENSOR, [](uint64_t, const void*, size_t n) { say("sensor_received", "\"bytes\":" + std::to_string(n)); });
         transport.addTypeHandler(MsgType::MICROPHONE_AUDIO, [](uint64_t, const void*, size_t n) { say("microphone_received", "\"bytes\":" + std::to_string(n)); });
     }
@@ -204,11 +243,25 @@ struct Player {
         listen();
         if (!transport.startAsA(std::chrono::microseconds{1000})) { say("transport_failed"); return 2; }
         say("transport_started");
+        // As engine patch 0010: a heartbeat every 500 ms, so the frontend knows when the engine is gone
+        beating = true;
+        heart = std::thread([this] {
+            while (beating) {
+                transport.send(MsgType::HEARTBEAT, nowUs(), "{}", 2);
+                for (int i = 0; i < 5 && beating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+        credential();
         const auto start = Clock::now();
         for (const auto& step : steps) {
             std::this_thread::sleep_until(start + std::chrono::microseconds(static_cast<int64_t>(step.at * 1e6)));
             if (step.what == "wait_config") {
-                if (!waitConfig(step.number("seconds", 10)) && step.arg("required", "true") == "true") { transport.stop(); return 3; }
+                if (!waitConfig(step.number("seconds", 10)) && step.arg("required", "true") == "true") {
+                    beating = false;
+                    if (heart.joinable()) heart.join();
+                    transport.stop();
+                    return 3;
+                }
             } else if (step.what == "session_start") {
                 connected = true;
                 deviceList();
@@ -233,6 +286,8 @@ struct Player {
             }
         }
         joinStreams();
+        beating = false;
+        if (heart.joinable()) heart.join();
         transport.stop();
         say("end");
         return 0;

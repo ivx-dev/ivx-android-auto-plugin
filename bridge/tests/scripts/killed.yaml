@@ -1,0 +1,5 @@
+# The engine is killed during the session: no end, its heartbeat stops
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.3, do: session_start}
+- {at: 0.4, do: video, file: clip-800x480.h264, seconds: 10}
+- {at: 2.0, do: crash}

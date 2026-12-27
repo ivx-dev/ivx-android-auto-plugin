@@ -20,6 +20,12 @@ TEST(Script, QuotedCommaStaysInTheValue) {
     EXPECT_EQ(p.steps[0].arg("text"), "a, b");
 }
 
+TEST(Script, EscapedQuotesInAQuotedValue) {
+    const auto p = parseScript("- {do: status, channel: media, message: MediaPlaybackMetadata, text: \"song: \\\"a, b\\\" x: \\\\\"}\n");
+    ASSERT_EQ(p.fault, "");
+    EXPECT_EQ(p.steps[0].arg("text"), "song: \"a, b\" x: \\");
+}
+
 // Controls: what the reader must refuse, with the line it is on.
 TEST(Script, RefusesAnUnknownStep) { EXPECT_EQ(parseScript("- {do: fly}\n").fault, "line 1: no step \"fly\""); }
 TEST(Script, RefusesAMissingKey) { EXPECT_EQ(parseScript("\n- {do: video}\n").fault, "line 2: \"video\" needs `file`"); }

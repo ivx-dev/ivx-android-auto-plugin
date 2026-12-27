@@ -31,3 +31,10 @@ host(
     name = "gstreamer",
     modules = ["gstreamer-1.0", "gstreamer-app-1.0", "gstreamer-allocators-1.0", "gstreamer-video-1.0"],
 )
+
+# The stand-in engine, for the tests: the same repository, no fetch
+bazel_dep(name = "ivx_aa_standin", version = "0.1.0", dev_dependency = True)
+local_path_override(
+    module_name = "ivx_aa_standin",
+    path = "../standin",
+)

@@ -14,6 +14,7 @@ cc_library(
 cc_binary(
     name = "standin",
     srcs = ["src/main.cpp"],
+    visibility = ["//visibility:public"],   # the bridge's tests run it
     copts = ["-std=c++20"],
     data = glob(["clips/*.h264"]),
     deps = [
@@ -44,4 +45,11 @@ cc_test(
     data = [":standin"],
     tags = ["manual"],
     deps = ["@open_auto_transport", "@googletest//:gtest_main"],
+)
+
+# The clips, for the bridge's tests (../bridge, a module that depends on this one)
+filegroup(
+    name = "clips",
+    srcs = glob(["clips/*.h264"]),
+    visibility = ["//visibility:public"],
 )

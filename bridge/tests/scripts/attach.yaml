@@ -1,0 +1,4 @@
+# A phone comes, for the credential's case
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 1.0, do: session_start}
+- {at: 2.5, do: end}

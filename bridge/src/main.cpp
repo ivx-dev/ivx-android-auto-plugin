@@ -125,13 +125,13 @@ int main(int argc, char** argv) {
 
     // What the data plane reads, set by the main loop after each change of the session
     std::atomic<uint32_t> generation{0};
-    std::atomic<bool> show{false}, up{false};
+    std::atomic<bool> show{false}, up{false}, microphone{false};
     std::atomic<int> media_role{static_cast<int>(Role::Media)};
 
     buzz::autoapp::Transport::Transport transport;
     Video video(o.decoder, o.convert, [&](const Frame& f) { frames.offer(f, generation, show); });
     Audio audio(o.audio_sink, o.audio_source, [&](const void* d, size_t n) {
-        if (up) transport.send(MsgType::MICROPHONE_AUDIO, now_us(), d, n);
+        if (up && microphone) transport.send(MsgType::MICROPHONE_AUDIO, now_us(), d, n);   // never outside the call and the assistant
     });
     if (!video.start(error)) { say("no decoder: " + error); return 2; }
 
@@ -177,7 +177,9 @@ int main(int argc, char** argv) {
         media_role = static_cast<int>(session.media_audio_role());
         std::array<bool, 5> open{};
         for (const Role r : kRoles) open[static_cast<size_t>(r)] = session.role_open(r);
-        audio.apply(open, session.microphone_open(), session.tokens());
+        if (session.microphone_open() != microphone) say(session.microphone_open() ? "microphone opens" : "microphone closes");
+        microphone = session.microphone_open();
+        audio.apply(open, microphone, session.tokens());
     };
 
     say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", decoder " + o.decoder);

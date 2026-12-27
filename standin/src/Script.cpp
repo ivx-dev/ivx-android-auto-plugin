@@ -30,7 +30,9 @@ static bool pairs(const std::string& body, std::map<std::string, std::string>& o
     std::vector<std::string> parts;
     std::string cur;
     bool quoted = false;
-    for (char c : body) {
+    for (size_t i = 0; i < body.size(); ++i) {
+        const char c = body[i];
+        if (quoted && c == '\\' && i + 1 < body.size()) { cur += c; cur += body[++i]; continue; }   // \" and \\ in a quoted value
         if (c == '"') quoted = !quoted;
         if (c == ',' && !quoted) { parts.push_back(cur); cur.clear(); continue; }
         cur += c;
@@ -42,7 +44,14 @@ static bool pairs(const std::string& body, std::map<std::string, std::string>& o
         if (colon == std::string::npos) { why = "\"" + trim(part) + "\" is not key: value"; return false; }
         const std::string key = trim(part.substr(0, colon));
         std::string value = trim(part.substr(colon + 1));
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+            std::string plain;
+            for (size_t i = 1; i + 1 < value.size(); ++i) {
+                if (value[i] == '\\' && i + 2 < value.size()) ++i;   // YAML's \" and \\: the character itself
+                plain += value[i];
+            }
+            value = plain;
+        }
         if (key.empty()) { why = "a key is empty"; return false; }
         if (out.count(key)) { why = "\"" + key + "\" twice"; return false; }
         out[key] = value;

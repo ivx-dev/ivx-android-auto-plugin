@@ -22,6 +22,11 @@ It prints one JSON line for each thing it sends or receives: `focus_request`, `f
   the engine does, takes LOSS (audio) or NATIVE (nav) when no reply comes.
 - **Status.** status messages with the engine's channel and message names. `text` is whatever the script says, in
   protobuf text form.
+- **Heartbeat.** A heartbeat every 500 ms, as engine patch 0010 sends it. A killed stand-in stops it, and the bridge
+  knows the engine is gone.
+- **The credential.** As engine patch 0009, a CONTROL `credential` message at start and on `get_credential`: `missing`
+  when IVX_AA_CERT_FILE or IVX_AA_KEY_FILE is given and names no readable file, else `present`. The stand-in needs no
+  credential, so with neither given it says `present`; the engine says `missing` then.
 - **The device list.** `session_start` and `session_end` send CONTROL `device_list` with the stand-in phone or with
   none. `get_devices` is answered.
 

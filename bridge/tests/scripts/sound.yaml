@@ -1,0 +1,6 @@
+# A session with media and the call's sound playing, for the streams' cases
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.3, do: session_start}
+- {at: 0.5, do: audio, stream: media, hz: 440, seconds: 7}
+- {at: 0.5, do: audio, stream: telephony, hz: 350, seconds: 7}
+- {at: 8.0, do: end}

@@ -1,0 +1,8 @@
+# Two sessions, one after the other: the phone goes and comes back
+- {at: 0,   do: wait_config, seconds: 10}
+- {at: 0.3, do: session_start}
+- {at: 0.4, do: video, file: clip-800x480.h264, seconds: 2}
+- {at: 2.8, do: session_end}
+- {at: 3.2, do: session_start}
+- {at: 3.3, do: video, file: clip-800x480.h264, seconds: 3.5}
+- {at: 7.2, do: end}

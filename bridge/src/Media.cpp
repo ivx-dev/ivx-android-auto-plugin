@@ -149,19 +149,17 @@ void properties(GstElement* e, const char* role_word, const char* role, const st
 
 }  // namespace
 
+struct Audio::Capture {
+    std::atomic<bool> stop{false};
+};
+
 struct Audio::Stream {
     GstElement* pipeline = nullptr;
-    GstElement* src = nullptr;    // appsrc of a playing stream
-    GstElement* sink = nullptr;   // appsink of the microphone
-    std::thread puller;
-    std::atomic<bool> running{false};
+    GstElement* src = nullptr;    // the role's appsrc
 
     ~Stream() {
-        running = false;
-        if (puller.joinable()) puller.join();
         if (pipeline) gst_element_set_state(pipeline, GST_STATE_NULL);
         if (src) gst_object_unref(src);
-        if (sink) gst_object_unref(sink);
         if (pipeline) gst_object_unref(pipeline);
     }
 };
@@ -171,7 +169,7 @@ Audio::Audio(std::string sink, std::string source, Microphone mic) : sink_(std::
 Audio::~Audio() {
     std::lock_guard lk(mu_);
     for (auto& s : streams_) s.reset();
-    capture_.reset();
+    if (capture_) capture_->stop = true;
 }
 
 void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::map<Role, std::string>& tokens) {
@@ -199,35 +197,40 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         gst_element_set_state(n->pipeline, GST_STATE_PLAYING);
         s = std::move(n);
     }
-    if (!microphone) { capture_.reset(); return; }
+    if (!microphone) {
+        if (capture_) capture_->stop = true;
+        capture_.reset();
+        return;
+    }
     if (capture_) return;
-    std::string error;
+    auto c = std::make_shared<Capture>();
+    capture_ = c;
     const std::string d = source_ + " name=in ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,layout=interleaved,rate=16000,channels=1 ! "
                                     "appsink name=sink sync=false max-buffers=50 drop=true";
-    auto n = std::make_unique<Stream>();
-    n->pipeline = launch(d, error);
-    if (!n->pipeline) return;
-    n->sink = child(n->pipeline, "sink");
-    GstElement* in = child(n->pipeline, "in");
-    properties(in, "microphone", "Communication", {});
-    if (in) gst_object_unref(in);
-    gst_element_set_state(n->pipeline, GST_STATE_PLAYING);
-    n->running = true;
-    Stream* raw = n.get();
-    n->puller = std::thread([this, raw] {
-        while (raw->running) {
-            GstSample* s = gst_app_sink_try_pull_sample(GST_APP_SINK(raw->sink), 100 * GST_MSECOND);
+    std::thread([c, d, mic = mic_] {
+        std::string error;
+        GstElement* pipeline = launch(d, error);
+        if (!pipeline) return;
+        GstElement* sink = child(pipeline, "sink");
+        GstElement* in = child(pipeline, "in");
+        properties(in, "microphone", "Communication", {});
+        if (in) gst_object_unref(in);
+        if (!c->stop) gst_element_set_state(pipeline, GST_STATE_PLAYING);   // may wait for the graph's link
+        while (!c->stop) {
+            GstSample* s = gst_app_sink_try_pull_sample(GST_APP_SINK(sink), 100 * GST_MSECOND);
             if (!s) continue;
             GstMapInfo map;
             GstBuffer* b = gst_sample_get_buffer(s);
-            if (b && gst_buffer_map(b, &map, GST_MAP_READ)) {
-                mic_(map.data, map.size);
+            if (b && !c->stop && gst_buffer_map(b, &map, GST_MAP_READ)) {
+                mic(map.data, map.size);
                 gst_buffer_unmap(b, &map);
             }
             gst_sample_unref(s);
         }
-    });
-    capture_ = std::move(n);
+        gst_element_set_state(pipeline, GST_STATE_NULL);
+        gst_object_unref(sink);
+        gst_object_unref(pipeline);
+    }).detach();
 }
 
 void Audio::push(Role r, const void* data, size_t size) {
