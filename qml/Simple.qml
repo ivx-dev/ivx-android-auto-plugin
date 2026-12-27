@@ -1,7 +1,7 @@
 import QtQml
 import IVX.Catalog
 
-// The pane's first step (455 or 640 by 400, or by 338 under the top bar): never the phone's screen (AA-T01), only what the phone tells. Who is
+// The pane's first step (the room the shell grants, in its pixels): never the phone's screen (AA-T01), only what the phone tells. Who is
 // connected, what plays, the next turn; Play or Pause, and Disconnect, which only a person presses. Shown, it is the
 // shell's grant of the simple class (Show, no frames); gone, the screen is given back, never the session ended.
 Content {

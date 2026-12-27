@@ -1,7 +1,7 @@
 import QtQml
 import IVX.Catalog
 
-// The pane's second step and the whole width (910 or 1280 by 400, or by 338 under the top bar): the phone's own screen (the catalog's Projection, on
+// The pane's second step and the whole width (the room the shell grants, in its pixels): the phone's own screen (the catalog's Projection, on
 // the bridge's frame socket), and nothing of ours over it. While there is none: what to do, or what went wrong, in words.
 // Its size is the shell's grant (Show); a step of the pane is another Show of the same session, or the other face, and
 // when the face goes the screen is given back (Withdraw), never the session ended: that is the person's (Disconnect).

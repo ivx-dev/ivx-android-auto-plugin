@@ -340,11 +340,13 @@ static void faces_and_steps() {
     CHECK(r.show(PROJECTION_FULL, 910, 338).reason == PLUGIN_OK);
     CHECK(r.until_lines({"\"command\": \"present\"", "\"frames\": true", "\"generation\": 1", "\"height\": 338"}));
     CHECK(r.show(PROJECTION_SIMPLE, 455, 338).reason == PLUGIN_OK);
-    // Sizes the shell does not have, and no class
-    CHECK(r.show(PROJECTION_FULL, 910, 337).reason == PLUGIN_INVALID);
-    CHECK(r.show(PROJECTION_FULL, 1000, 400).reason == PLUGIN_INVALID);
-    CHECK(r.show(PROJECTION_SIMPLE, 910, 400).reason == PLUGIN_INVALID);
-    CHECK(r.show(PROJECTION_FULL, 1280, 720).reason == PLUGIN_INVALID);
+    // A larger screen's grant, in its own pixels (the bench Pi's 1680x1050)
+    CHECK(r.show(PROJECTION_FULL, 1194, 1033).reason == PLUGIN_OK);
+    CHECK(r.until_lines({"\"command\": \"present\"", "\"frames\": true", "\"width\": 1194"}));
+    // Sizes no screen has, and no class
+    CHECK(r.show(PROJECTION_FULL, 63, 400).reason == PLUGIN_INVALID);
+    CHECK(r.show(PROJECTION_FULL, 1280, 5000).reason == PLUGIN_INVALID);
+    CHECK(r.show(PROJECTION_SIMPLE, 0, 400).reason == PLUGIN_INVALID);
     CHECK(r.show(PROJECTION_CLASS_NONE, 0, 0).reason == PLUGIN_INVALID);
     // Never a simple or card grant with frames, never an end: the session went on through every step
     CHECK(r.lines({"\"shown\": \"simple\"", "\"frames\": true"}) == 0);

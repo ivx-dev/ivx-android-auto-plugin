@@ -54,14 +54,15 @@ template <size_t N> void fit(char (&to)[N], const std::string& from) {
     to[n] = '\0';
 }
 
-// The pane's height: the whole screen's 400, or 338 under the System UI's top bar (62), which stays (IVX-HMI-BAR).
-bool tall_enough(uint32_t height) { return height == 400 || height == 338; }
+// The pane is the room the shell grants, in its own pixels: 910x338 under the top bar on a 1280x400 screen, larger on a
+// larger one. Its class decides what the phone may show (AA-T01), never an exact size: that drifted from the shell twice.
+bool sane(uint32_t width, uint32_t height) { return width >= 64 && height >= 64 && width <= 4096 && height <= 4096; }
 
-bool pane_fits(Shown shown, uint32_t width, uint32_t height) {   // §6.1: the shell's three sizes and the card
+bool pane_fits(Shown shown, uint32_t width, uint32_t height) {   // §6.1: the shell's grant for a face, and the card
     switch (shown) {
         case CARD: return true;
-        case SIMPLE: return tall_enough(height) && (width == 455 || width == 640);
-        case FULL: return tall_enough(height) && (width == 910 || width == 1280);
+        case SIMPLE: return sane(width, height);
+        case FULL: return sane(width, height);
         default: return false;
     }
 }
@@ -381,7 +382,10 @@ void Session::tick(Clock::time_point now) {
 
 Said Session::show(Shown shown, uint32_t width, uint32_t height) {
     if (shown != CARD && shown != SIMPLE && shown != FULL) return Said::Invalid;   // Withdraw takes the screen back
-    if (!pane_fits(shown, width, height)) return Said::Invalid;
+    if (!pane_fits(shown, width, height)) {   // said, so that a refused grant is never a silent black pane
+        say(std::string("show ") + word(shown) + " refused: " + std::to_string(width) + "x" + std::to_string(height) + " is no pane");
+        return Said::Invalid;
+    }
     if (!in_session()) return Said::Refused;
     // A step of the pane is a grant of another size: the session goes on, with its generation (PRJ-T02)
     say(std::string("shown ") + word(shown) + (shown == CARD ? "" : " at " + std::to_string(width) + "x" + std::to_string(height)));
