@@ -1,0 +1,36 @@
+# The manager's own files (ivx-prj-manager). Ours once written: gen-fc made the first and leaves it alone.
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The rules (Session) and the bridge's socket (Bridge), with no Theia: the node uses them, the tests drive them alone.
+cc_library(
+    name = "session",
+    srcs = ["Bridge.cc", "Json.cc", "Session.cc"],
+    hdrs = ["Bridge.hh", "Json.hh", "Session.hh"],
+    includes = [".."],
+    copts = ["-std=c++17", "-Wall", "-Wextra", "-fPIC"],
+    linkopts = ["-lpthread"],
+    deps = ["//proto:platform_protos"],
+)
+
+# The node's state, a leaf the lib includes as "impl/<Node>_state.hh": state <- lib <- impl, no cycle.
+cc_library(
+    name = "android_auto_state",
+    hdrs = ["AndroidAutoPlugin_state.hh"],
+    includes = [".."],
+    copts = ["-std=c++17", "-fPIC"],
+    deps = [
+        ":session",
+        "@ivx_hmi//plugins/common:plugin",
+        "@pero_theia//platform/runtime:runtime",
+    ],
+)
+
+cc_library(
+    name = "android_auto_impl",
+    srcs = ["AndroidAutoPlugin_handlers.cc"],
+    copts = ["-std=c++17", "-Wall", "-Wextra", "-fPIC"],
+    deps = ["//apps/AndroidAutoPlugin/lib:android_auto_lib"],
+)

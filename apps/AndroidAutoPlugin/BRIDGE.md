@@ -1,0 +1,53 @@
+# The bridge and the manager: the control socket
+
+The manager (`ivx-prj-manager`, this folder, Apache-2.0) and the bridge (`ivx-prj-bridge`, `bridge/`, GPL-3.0) are two
+processes of one plugin (IVX-PRJ-001 §3). They meet on one socket and in JSON only: nothing of the one is linked into
+the other. Frames, sound and touch never cross here (§3.1).
+
+- **The socket.** A unix `SOCK_SEQPACKET` socket. The bridge listens on it. Its path is the manager's parameter `bridge`,
+  by default `/run/ivx-plugins/android-auto/bridge.sock` (config/android_auto.json). The manager connects. While the
+  socket is not there, the manager tries again every 250 ms.
+- **The messages.** One message is one packet: one flat JSON object in UTF-8, with names whose values are a text, a
+  whole number or true/false, and nothing nested. A packet that is anything else is dropped with one log line, and the
+  next one is read. A message is at most 64 KiB.
+- **The version.** The bridge's first message is `hello` with `version: 1`. The manager reads nothing from a bridge
+  before its hello, nor from a bridge that says another version. The manager's first command is its own `hello`.
+- **The generation.** Each session the manager has counted carries a generation, one more at each `session`. The
+  manager's commands about a session carry its `generation`. The bridge drops a command of another generation, as it
+  drops input and frames of another one (CON-T08).
+- **Privacy.** The phone's label, titles, artists and roads come in these messages. Neither side writes them into a log
+  (§6.8, AA-T05). The manager logs phases, problems, sizes and counts.
+
+## Bridge to manager
+
+| event | fields | what the manager does |
+|---|---|---|
+| `hello` | `version` | reads what follows when it is 1. When the last bridge went away during a session, the manager has `failed(engine)`; this hello (Theia started the engine again) ends that failure |
+| `attached` | `transport`: `usb` or `wifi` | idle to `attached`. In any other phase it is dropped. After a failure, the phone must first be gone (`detached`) |
+| `negotiating` | | `attached` to `negotiating` |
+| `session` | `phone` (its label, at most 47 bytes kept), `width`, `height` (the negotiated video size) | from `attached` or `negotiating` to `ready`; the generation is one more |
+| `focus` | `id`, `kind` (`audio`, `nav`), `request` | the engine's focusRequest as it came (engine/EVENTS.md, 0002); answered with `focus_reply` below |
+| `now_playing` | `title`, `artist`, `playing` | kept for the simple face, in a session only |
+| `next_turn` | `guiding`, `road`, `distance_m`, `turn` | likewise |
+| `calling` | `on` | the phone reports a call, or no call. Nothing is ever hung up because of it |
+| `ended` | `why`: `phone`, `person`, `no_credential`, `handshake`, `size`, `transport`, `engine` | `phone` and `person`: idle. The others: `failed` with that problem. An unknown `why` counts as `engine`. Every grant is given back |
+| `detached` | | the phone is gone: idle, and a failure is over |
+
+The bridge reads the engine's `status` messages (protobuf text format, engine/EVENTS.md 0004) with the engine's .proto
+files, and sends the manager only the fields above. The manager parses nothing of the phone's protocol.
+
+## Manager to bridge
+
+| command | fields | when |
+|---|---|---|
+| `hello` | `version` | first, at each connection |
+| `car` | `driving`, `night` | at each connection and at each change. Unknown counts as driving. Never a position (D2) |
+| `focus_reply` | `id`, and `state` (audio) or `focus` (nav) | the answer the phone is to get. **Audio:** the manager asks the audio service for the request's role (GAIN: media; GAIN_TRANSIENT: call while the phone reports a call, else the assistant; GAIN_TRANSIENT_MAY_DUCK: guidance) and answers from its lease. GRANTED and DUCKED both become GAIN (or GAIN_TRANSIENT for a transient request): the phone plays at full level and never ducks itself, because ducking is the audio service's alone (§6.4, AUD-T30). LOST becomes LOSS. RELEASE gives back every role and is answered LOSS. Without the audio service's answer within 450 ms, the manager sends nothing, and the engine's own default (LOSS at 500 ms) is the phone's answer. **Nav:** PROJECTED in a session while native navigation does not guide, else NATIVE (AA-T03) |
+| `lease` | `generation`, `role`, `lease` (`granted`, `ducked`, `lost`) | at each answer of the audio service. The bridge plays that role's stream by it. With `lost`, the stream is silent at once (PRJ-T03) |
+| `present` | `generation`, `shown` (`card`, `simple`, `full`), `frames`, `width`, `height` | L8's grant through the shell. `frames` is true for `full` only: the card and the simple face never get the phone's picture (AA-T01, PRJ-T01). A step of the pane is another `present` of the same generation, never an end (PRJ-T02) |
+| `withdraw` | `generation` | L8 takes the screen back. The session goes on |
+| `end` | `generation` | the person ends the session. The bridge ends it and answers `ended` with `why: person`. Nothing else is sent: a session ending never hangs up a call (§6.6) |
+| `media` | `generation`, `play` | Nina's play and pause (D3), and the card's key |
+
+The tests' stub of the bridge (tests/bridge/stub_bridge.py) speaks this protocol. It plays standin/scripts as the
+bridge would tell them.
