@@ -21,7 +21,7 @@ and two steps of its own, for what the engine's scripts cannot say:
     {at: 1, do: raw, text: "..."}         a packet that is not a message at all
 
 The manager's commands are answered as the bridge would: `end` with ended (person), and the rest of the script
-is not played. Each line of the log is one JSON
+is not played; `connect` (after the person's end) with attached, negotiating and a session. Each line of the log is one JSON
 object: {"got": command}, {"sent": message}, {"focus_default": id}. Nothing here is the phone's: the label and the
 titles are made up.
 """
@@ -109,6 +109,10 @@ def main():
             elif cmd.get("command") == "end":
                 send({"event": "ended", "why": "person"})
                 over.append(True)
+            elif cmd.get("command") == "connect":
+                send({"event": "attached", "transport": "usb"})
+                send({"event": "negotiating"})
+                send({"event": "session", "phone": LABEL, "width": size[0], "height": size[1]})
 
     while i < len(steps):
         s = steps[i]

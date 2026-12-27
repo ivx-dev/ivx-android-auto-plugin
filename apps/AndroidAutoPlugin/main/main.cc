@@ -195,6 +195,8 @@ int main(int argc, char** argv) {
             android_auto_plugin_cfg, android_auto_plugin);
         config_mux.register_call<ProjectionCar, ProjectionAnswer>(
             android_auto_plugin_cfg, android_auto_plugin);
+        config_mux.register_call<ProjectionConnect, ProjectionAnswer>(
+            android_auto_plugin_cfg, android_auto_plugin);
         config_mux.register_cast<FocusDecision>(android_auto_plugin_cfg, android_auto_plugin);
         // ---- process groups (pg): MANUAL pub/sub control (OTP pg shape) ----
         // The node OWNS its membership: pg_join<T>() to CONSUME a group,

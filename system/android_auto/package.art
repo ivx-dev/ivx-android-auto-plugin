@@ -16,6 +16,7 @@ enum ProjectionPhase {
     PROJECTION_PRESENTING = 5       // L8 granted a class; with FULL alone, frames of this generation go to the view
     PROJECTION_RELEASING = 6        // the phone or the person ended it; its grants are given back
     PROJECTION_FAILED = 7           // see `problem`; back to IDLE when the phone is gone
+    PROJECTION_DISCONNECTED = 8     // the person ended it and the phone is still there: Connect starts it again
 }
 enum ProjectionProblem {
     PROJECTION_NO_PROBLEM = 0
@@ -76,6 +77,7 @@ message ProjectionNow { }
 message ProjectionShow { ProjectionClass shown  uint32 width  uint32 height }   // L8's grant, through the shell
 message ProjectionWithdraw { }                                                  // L8 takes the screen back; the session goes on
 message ProjectionEnd { }                                                       // the person ends the session
+message ProjectionConnect { }                                                   // the person starts it again, the phone still plugged in
 message ProjectionMedia { bool play }                                           // Nina's play and pause (D3), and the card's button
 message ProjectionNativeGuidance { bool on }                                    // native navigation guides: the phone's nav focus is refused
 message ProjectionCar { bool driving  bool night }                              // the Vehicle Observer's two readings; never a position (D2)
@@ -90,6 +92,7 @@ interface clientServer   ProjectionControl {
     operation Media(in request: ProjectionMedia) returns ProjectionAnswer                // refused without a session
     operation NativeGuidance(in request: ProjectionNativeGuidance) returns ProjectionAnswer
     operation Car(in request: ProjectionCar) returns ProjectionAnswer
+    operation Connect(in request: ProjectionConnect) returns ProjectionAnswer           // refused unless DISCONNECTED or FAILED(transport)
 }
 
 node atomic AndroidAutoPlugin {   // the manager, ivx-prj-manager (the generator names a plugin's process <Name>Plugin)

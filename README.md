@@ -63,6 +63,9 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | the car's driving and night, again to a bridge that comes later; never a position | car_readings, nothing_queued_without_a_bridge | §6.7, D2 |
 | nothing of the phone's content in the manager's log | nothing_of_the_phone_in_the_log, log_has_no_label | AA-T05, §6.8 |
 | what needs a session is refused without one; the bridge's messages before its hello, of another version or not JSON are not read | refused_without_a_session, another_version, not_a_message, hello_first, json_reads_flat_objects | |
+| the person's End is `disconnected` while the phone stays, not idle; Connect starts it again without unplugging, the next generation; a new bridge forgets the End | ended_by_the_person, disconnect_then_connect, the_persons_end_then_connect, connect_after_the_bridge_gave_up, a_new_bridge_forgets_the_end, end_before_the_session | AA-S02, AA-S03 |
+| a focus request before the session is held and answered from the audio service when the session comes, within its 450 ms; past them, the engine's default | focus_before_ready_is_held, focus_held_for_its_time | AA-S08 |
+| the audio service restarted: its grants are lost at once, and asked again when it is back for what the phone still holds; the session goes on | audio_service_back, audio_back_asks_again | |
 
 ## The engine's patches (WP01's list, in order)
 

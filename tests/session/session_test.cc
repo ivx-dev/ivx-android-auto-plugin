@@ -213,11 +213,188 @@ void audio_asked_and_given_back() {
     CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Release, SYSTEM, Ask::Mode::Gain}}));
 }
 
+constexpr auto IDLE_ = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_IDLE;
+constexpr auto ATTACHED_ = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_ATTACHED;
+constexpr auto RELEASING_ = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_RELEASING;
+constexpr auto DISCONNECTED_ = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_DISCONNECTED;
+constexpr auto FAILED_ = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_FAILED;
+constexpr auto CALL = system_android_auto_ProjectionRole_ProjectionRole_PROJECTION_CALL;
+constexpr auto LOST = system_android_auto_ProjectionLease_ProjectionLease_PROJECTION_LOST;
+
+// S02: the person's End is a phase of its own while the phone stays (not idle: "Plug in your phone" would be untrue);
+// Connect asks the bridge for the phone again and is the next generation; the phone's leaving is idle
+void the_persons_end_then_connect() {
+    auto s = ready();
+    CHECK(s.connect() == prj::Said::Refused);                   // in a session: nothing to connect
+    CHECK(s.end() == prj::Said::Ok);
+    CHECK(s.state().phase == RELEASING_);
+    s.event(msg(R"({"event":"ended","why":"person"})"), T0);
+    CHECK(s.state().phase == DISCONNECTED_);
+    CHECK(s.end() == prj::Said::Refused);
+    s.take_commands();
+    CHECK(s.connect() == prj::Said::Ok);
+    CHECK(s.state().phase == ATTACHED_);                        // "Starting Android Auto" at once
+    CHECK((s.take_commands() == std::vector<std::string>{R"({"command":"connect"})"}));
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);   // the bridge confirms
+    s.event(msg(R"({"event":"negotiating"})"), T0);
+    s.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), T0);
+    CHECK(s.state().phase == READY && s.state().generation == 2);
+    // the person's End, then the phone unplugged: idle, and Connect has nothing to start
+    s.end();
+    s.event(msg(R"({"event":"ended","why":"person"})"), T0);
+    s.event(msg(R"({"event":"detached"})"), T0);
+    CHECK(s.state().phase == IDLE_);
+    CHECK(s.connect() == prj::Said::Refused);
+}
+
+// The bridge gave up taking the phone again after its tries: failed(transport), and Connect asks again; a failure of
+// another kind is not the person's to retry
+void connect_after_the_bridge_gave_up() {
+    auto s = ready();
+    s.event(msg(R"({"event":"ended","why":"phone"})"), T0);
+    s.event(msg(R"({"event":"ended","why":"transport"})"), T0);
+    CHECK(s.state().phase == FAILED_);
+    CHECK(s.connect() == prj::Said::Ok);
+    CHECK(s.state().phase == ATTACHED_ && s.state().problem == system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_PROBLEM);
+    s.event(msg(R"({"event":"ended","why":"handshake"})"), T0);
+    CHECK(s.connect() == prj::Said::Refused);
+}
+
+// A new bridge (restarted) does not know of the person's End: the manager takes what it says, from idle
+void a_new_bridge_forgets_the_end() {
+    auto s = ready();
+    s.end();
+    s.event(msg(R"({"event":"ended","why":"person"})"), T0);
+    s.gone();
+    CHECK(s.state().phase == DISCONNECTED_);
+    s.connected();
+    s.event(msg(R"({"event":"hello","version":1})"), T0);
+    CHECK(s.state().phase == IDLE_);
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    CHECK(s.state().phase == ATTACHED_);
+}
+
+// The End while the phone is still being taken (attached, negotiating): the bridge is told without a generation, for
+// there is no session to name; in a session it names the session's (CON-T08)
+void end_before_the_session() {
+    prj::Session s;
+    s.connected();
+    s.event(msg(R"({"event":"hello","version":1})"), T0);
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    s.take_commands();
+    CHECK(s.end() == prj::Said::Ok);
+    CHECK((s.take_commands() == std::vector<std::string>{R"({"command":"end"})"}));
+    auto r = ready();
+    CHECK(r.end() == prj::Said::Ok);
+    CHECK((r.take_commands() == std::vector<std::string>{R"({"command":"end","generation":1})"}));
+}
+
+// S08: the phone asks its focus as it connects, before the session is ready: held, and answered from the audio service
+// when the session comes, within the 450 ms from its asking; a request held longer is the engine's (its default)
+void focus_held_for_its_time() {
+    prj::Session s;
+    s.connected();
+    s.event(msg(R"({"event":"hello","version":1})"), T0);
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    s.event(msg(R"({"event":"negotiating"})"), T0);
+    s.take_commands();
+    s.event(msg(R"({"event":"focus","id":4,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    s.event(msg(R"({"event":"focus","id":5,"kind":"nav","request":"NAV_FOCUS_PROJECTED"})"), T0);
+    CHECK(s.take_commands().empty());                         // not LOSS at once
+    CHECK(s.take_audio().empty());
+    const auto later = T0 + std::chrono::milliseconds(200);
+    s.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), later);
+    CHECK(lease(s, MEDIA) == ASKED);
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Request, SYSTEM, Ask::Mode::Gain}, {Ask::Kind::Request, MEDIA, Ask::Mode::Gain}}));
+    CHECK((s.take_commands() == std::vector<std::string>{R"({"command":"focus_reply","focus":"NAV_FOCUS_PROJECTED","id":5})"}));
+    CHECK(s.lease(MEDIA, GRANTED) == prj::Said::Ok);
+    CHECK(has(s.take_commands(), R"({"command":"focus_reply","id":4,"state":"AUDIO_FOCUS_STATE_GAIN"})"));
+    // its time counts from its asking: 450 ms after it, the engine has answered
+    s.tick(T0 + prj::kFocusWait);
+    // held past its time: nothing is said, nothing asked
+    prj::Session t;
+    t.connected();
+    t.event(msg(R"({"event":"hello","version":1})"), T0);
+    t.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    t.take_commands();
+    t.event(msg(R"({"event":"focus","id":4,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    t.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), T0 + prj::kFocusWait);
+    CHECK(lease(t, MEDIA) == LEASE_NONE);
+    CHECK((t.take_audio() == std::vector<Ask>{{Ask::Kind::Request, SYSTEM, Ask::Mode::Gain}}));
+    CHECK(t.take_commands().empty());
+    // and a request held while the start ended is dropped with it: the engine's default
+    prj::Session u;
+    u.connected();
+    u.event(msg(R"({"event":"hello","version":1})"), T0);
+    u.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    u.event(msg(R"({"event":"focus","id":4,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    u.event(msg(R"({"event":"detached"})"), T0);
+    u.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    u.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), T0);
+    CHECK(lease(u, MEDIA) == LEASE_NONE);
+}
+
+// The audio service restarted (with PipeWire): what it granted is lost at once; when it is back, each role the phone
+// still holds, and System's, is asked again, and the session goes on. No engine waits: no focus reply is sent. A role
+// the phone gave back meanwhile is not asked.
+void audio_back_asks_again() {
+    auto s = ready();
+    s.event(msg(R"({"event":"focus","id":3,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    CHECK(s.lease(MEDIA, GRANTED) == prj::Said::Ok);
+    CHECK(s.lease(SYSTEM, GRANTED) == prj::Said::Ok);
+    s.event(msg(R"({"event":"calling","on":true})"), T0);
+    s.event(msg(R"({"event":"focus","id":4,"kind":"audio","request":"AUDIO_FOCUS_GAIN_TRANSIENT"})"), T0);
+    CHECK(s.lease(CALL, GRANTED) == prj::Said::Ok);
+    s.take_commands();
+    s.take_audio();
+    CHECK(!s.audio_wanted());
+    s.audio_gone();
+    CHECK(lease(s, MEDIA) == LOST && lease(s, SYSTEM) == LOST && lease(s, CALL) == LOST);
+    CHECK(s.audio_wanted());
+    // the phone gives back all it holds while the service is away (System is the session's), then asks media anew
+    s.event(msg(R"({"event":"focus","id":5,"kind":"audio","request":"AUDIO_FOCUS_RELEASE"})"), T0);
+    s.take_commands();
+    s.take_audio();
+    s.event(msg(R"({"event":"focus","id":6,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);   // and media again
+    s.take_audio();
+    s.audio_back();
+    CHECK((s.take_audio() == std::vector<Ask>{{Ask::Kind::Request, SYSTEM, Ask::Mode::Gain}}));   // the call given back, media asked
+    CHECK(!s.audio_wanted());
+    CHECK(s.lease(SYSTEM, GRANTED) == prj::Said::Ok);
+    const auto c = s.take_commands();
+    CHECK((c == std::vector<std::string>{R"({"command":"lease","generation":1,"lease":"granted","role":"system"})"}));
+    // the simple way: the service goes and comes back, the phone holding media
+    auto t = ready();
+    t.event(msg(R"({"event":"focus","id":3,"kind":"audio","request":"AUDIO_FOCUS_GAIN"})"), T0);
+    CHECK(t.lease(MEDIA, GRANTED) == prj::Said::Ok);
+    t.audio_gone();
+    t.take_audio();
+    t.take_commands();
+    t.audio_back();
+    CHECK((t.take_audio() == std::vector<Ask>{{Ask::Kind::Request, MEDIA, Ask::Mode::Gain}, {Ask::Kind::Request, SYSTEM, Ask::Mode::Gain}}));
+    CHECK(t.lease(MEDIA, GRANTED) == prj::Said::Ok);
+    const auto d = t.take_commands();
+    CHECK((d == std::vector<std::string>{R"({"command":"lease","generation":1,"lease":"granted","role":"media"})"}));   // no focus reply
+    CHECK(lease(t, MEDIA) == GRANTED);
+    // after the session's end there is nothing to ask
+    auto u = ready();
+    CHECK(u.lease(SYSTEM, GRANTED) == prj::Said::Ok);
+    u.audio_gone();
+    u.end();
+    CHECK(!u.audio_wanted());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> cases = {
+        {"a_new_bridge_forgets_the_end", a_new_bridge_forgets_the_end},
         {"a_new_engine_ends_a_failure", a_new_engine_ends_a_failure},
+        {"audio_back_asks_again", audio_back_asks_again},
+        {"connect_after_the_bridge_gave_up", connect_after_the_bridge_gave_up},
+        {"end_before_the_session", end_before_the_session},
+        {"focus_held_for_its_time", focus_held_for_its_time},
+        {"the_persons_end_then_connect", the_persons_end_then_connect},
         {"answered_in_time", answered_in_time},
         {"audio_asked_and_given_back", audio_asked_and_given_back},
         {"focus_wait_ends_before_the_engine", focus_wait_ends_before_the_engine},

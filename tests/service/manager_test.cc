@@ -115,7 +115,7 @@ struct Rig {
     }
 
     // The audio service, there before the manager asks it; `say` tells it how to answer and what to decide
-    void start_audio() {
+    void start_audio(int nth = 1) {   // nth: its how manyth start in this rig, as its log says each
         int in[2];
         CHECK(pipe(in) == 0);
         const int fd = open(audio_log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
@@ -124,7 +124,7 @@ struct Rig {
         close(fd);
         close(in[0]);
         audio_in = in[1];
-        CHECK(until_audio({"listening"}));
+        CHECK(until_audio({"listening"}, nth));
     }
     void say(const std::string& command) {
         const int before = audio_lines({"ok"});
@@ -420,7 +420,7 @@ static void end_during_a_call_hangs_nothing_up() {
     // and to the audio service: media's, the call's and System's (leases 1 to 3 in the order asked)
     CHECK(r.until_audio({"asked Release lease="}, 3));
     for (const char* l : {"lease=1", "lease=2", "lease=3"}) CHECK(r.audio_lines({"asked Release", l}) == 1);
-    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_IDLE; }));
+    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_DISCONNECTED; }));
     sleep_ms(200);
     if (r.lines({"\"got\""}) != before + 1) std::fprintf(stderr, "%s\n", read_file(r.log).c_str());
     CHECK(r.lines({"\"got\""}) == before + 1);
@@ -571,7 +571,8 @@ static void generations() {
     CHECK(r.until([](const ProjectionState& s) { return s.generation == 2 && s.phase == PROJECTION_READY; }, 5000));
 }
 
-// The person ends it from the view or Nina: the bridge is told, with the generation; it confirms and the manager is idle
+// The person ends it from the view or Nina: the bridge is told, with the generation; it confirms and the manager is
+// disconnected (the phone is still there), not idle
 static void ended_by_the_person() {
     Rig r;
     r.up("session-only.yaml");
@@ -580,8 +581,72 @@ static void ended_by_the_person() {
     CHECK(r.ask<ProjectionAnswer>(ProjectionEnd{}).reason == PLUGIN_OK);
     CHECK(r.until_lines({"\"got\"", "\"command\": \"end\"", "\"generation\": 1"}));
     CHECK(r.until_lines({"\"sent\"", "\"why\": \"person\""}));
-    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_IDLE; }));
+    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_DISCONNECTED; }));
     CHECK(r.ask<ProjectionAnswer>(ProjectionEnd{}).reason == PLUGIN_REFUSED);
+}
+
+// AA-S02: Disconnect, then Connect without unplugging: disconnected (not idle) with every lease given back; Connect is
+// the bridge's `connect`, and a new session of the next generation, shown again
+static void disconnect_then_connect() {
+    Rig r;
+    r.up("session-start.yaml");
+    CHECK(r.ready());
+    r.granted(PROJECTION_MEDIA);
+    CHECK(r.show(PROJECTION_FULL, 1280, 400).reason == PLUGIN_OK);
+    CHECK(r.ask<ProjectionAnswer>(ProjectionConnect{}).reason == PLUGIN_REFUSED);   // in a session
+    auto a = r.ask<ProjectionAnswer>(ProjectionEnd{});
+    CHECK(a.reason == PLUGIN_OK);
+    for (size_t i = 0; i < a.state.roles_count; ++i) CHECK(a.state.roles[i].lease == PROJECTION_LEASE_NONE);
+    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_DISCONNECTED; }));
+    sleep_ms(300);
+    CHECK(r.now().phase == PROJECTION_DISCONNECTED);
+    CHECK(r.show(PROJECTION_FULL, 1280, 400).reason == PLUGIN_REFUSED);
+    a = r.ask<ProjectionAnswer>(ProjectionConnect{});
+    CHECK(a.reason == PLUGIN_OK);
+    CHECK(a.state.phase == PROJECTION_ATTACHED);
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"connect\""}));
+    CHECK(r.until([](const ProjectionState& s) { return s.phase == PROJECTION_READY && s.generation == 2; }));
+    CHECK(r.show(PROJECTION_FULL, 1280, 400).reason == PLUGIN_OK);
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"present\"", "\"generation\": 2", "\"frames\": true"}));
+    CHECK(r.ask<ProjectionAnswer>(ProjectionConnect{}).reason == PLUGIN_REFUSED);
+}
+
+// AA-S08: the phone asks media's focus before the session is ready (a media app that resumes as it connects): held,
+// and answered GAIN from the audio service's grant once the session is there, before the engine's default
+static void focus_before_ready_is_held() {
+    Rig r;
+    r.up("focus-before-session.yaml");
+    CHECK(r.ready());
+    r.granted(PROJECTION_MEDIA);
+    CHECK(r.until_lines({"\"got\"", "\"focus_reply\"", "\"id\": 1", "\"AUDIO_FOCUS_STATE_GAIN\""}));
+    CHECK(r.audio_lines({"asked Request role=Music mode=Gain"}) == 1);
+    sleep_ms(300);
+    CHECK(r.lines({"focus_default"}) == 0);
+    CHECK(r.lines({"\"got\"", "\"focus_reply\"", "AUDIO_FOCUS_STATE_LOSS"}) == 0);
+}
+
+// The audio service restarted (with PipeWire, on the bench): its grants are lost at once; when it is back, the manager
+// asks again for what the phone still holds (media) and for System's, and the session goes on with its generation. The
+// phone, told GAIN once, is not answered again.
+static void audio_service_back() {
+    Rig r;
+    r.up("session-start.yaml");
+    CHECK(r.ready());
+    r.granted(PROJECTION_MEDIA);
+    r.granted(PROJECTION_SYSTEM);
+    r.stop_audio();
+    CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_LOST; }));
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"lost\"", "\"role\": \"media\""}));
+    r.start_audio(2);
+    CHECK(r.until([](const ProjectionState& s) {
+        return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_GRANTED && Rig::lease(s, PROJECTION_SYSTEM) == PROJECTION_GRANTED;
+    }, 5000));
+    CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"granted\"", "\"role\": \"media\""}, 2));
+    CHECK(r.audio_lines({"asked Request role=Music mode=Gain"}) == 2);
+    CHECK(r.audio_lines({"asked Request role=System mode=Gain"}) == 2);
+    const auto s = r.now();
+    CHECK(s.phase == PROJECTION_READY && s.generation == 1);
+    CHECK(r.lines({"\"got\"", "\"focus_reply\"", "\"id\": 2"}) == 1);
 }
 
 // No head unit credential: failed with its reason; a phone attached is not taken; its leaving ends the failure
@@ -675,13 +740,16 @@ int main(int argc, char** argv) {
     mux.start();
     const std::map<std::string, void (*)()> cases = {
         {"another_version", another_version},
+        {"audio_service_back", audio_service_back},
         {"audio_service_gone", audio_service_gone},
         {"call_is_the_call_role", call_is_the_call_role},
         {"car_readings", car_readings},
         {"ducked_is_a_grant_to_the_phone", ducked_is_a_grant_to_the_phone},
+        {"disconnect_then_connect", disconnect_then_connect},
         {"end_during_a_call_hangs_nothing_up", end_during_a_call_hangs_nothing_up},
         {"ended_by_the_person", ended_by_the_person},
         {"faces_and_steps", faces_and_steps},
+        {"focus_before_ready_is_held", focus_before_ready_is_held},
         {"focus_not_answered", focus_not_answered},
         {"generations", generations},
         {"killed_engine", killed_engine},

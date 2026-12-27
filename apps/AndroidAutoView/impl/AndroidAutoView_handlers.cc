@@ -27,6 +27,7 @@ QString word(ProjectionPhase p) {
         case PROJECTION_PRESENTING: return "presenting";
         case PROJECTION_RELEASING: return "releasing";
         case PROJECTION_FAILED: return "failed";
+        case PROJECTION_DISCONNECTED: return "disconnected";
         default: return "";
     }
 }
@@ -73,6 +74,8 @@ std::pair<QString, QString> said(const system_android_auto_ProjectionState& s) {
         case PROJECTION_READY:
         case PROJECTION_PRESENTING: return {tr("Waiting for the phone's screen"), ""};
         case PROJECTION_RELEASING: return {tr("Disconnecting"), ""};
+        case PROJECTION_DISCONNECTED:
+            return {tr("Disconnected"), tr("Your phone is still plugged in. Connect starts Android Auto again.")};
         case PROJECTION_FAILED:
             switch (s.problem) {
                 case PROJECTION_NO_CREDENTIAL: return {tr("This car has no Android Auto key yet"), tr("Until it has one, no phone can connect.")};
@@ -150,6 +153,12 @@ std::optional<ProjectionState> AndroidAutoInView::read(Ref& plugin) {
     return r.reply;
 }
 
+// The person may ask for Android Auto again without unplugging: after their Disconnect, and when the phone was not taken
+// back after it dropped (the manager's Connect)
+static bool connectable(const system_android_auto_ProjectionState& s) {
+    return s.phase == PROJECTION_DISCONNECTED || (s.phase == PROJECTION_FAILED && s.problem == PROJECTION_TRANSPORT);
+}
+
 QVariantMap AndroidAutoInView::map(const State& s) {
     const bool session = s.phase == PROJECTION_READY || s.phase == PROJECTION_PRESENTING;
     return {
@@ -157,6 +166,7 @@ QVariantMap AndroidAutoInView::map(const State& s) {
         {"problem", word(s.problem)},
         {"session", session},
         {"attached", session || s.phase == PROJECTION_ATTACHED || s.phase == PROJECTION_NEGOTIATING},   // not "active": IVI Core's (the stamp)
+        {"connectable", connectable(s)},
         {"phone", text(s.phone)},
         {"shown", word(s.shown)},
         {"title", text(s.now_playing.title)},
@@ -179,6 +189,7 @@ QVariantMap AndroidAutoInView::map(const State& s) {
 
 std::optional<QVariantMap> AndroidAutoInView::act(Ref& plugin, const ivx::ViewCall& call, const Tell& tell) {
     if (call.operation == "end") return asked(plugin, ProjectionEnd{}, tell);   // a person's press, and nothing else
+    if (call.operation == "connect") return asked(plugin, ProjectionConnect{}, tell);   // likewise
     if (call.operation == "show") {
         const auto c = call.arguments.value("shown").toString();
         ProjectionShow m{};

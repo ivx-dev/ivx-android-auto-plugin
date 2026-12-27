@@ -43,7 +43,8 @@ struct AudioAsk {
 
 // How long a focus request of the phone waits for the audio service. The engine answers it LOSS by itself at 500 ms
 // (engine/EVENTS.md, patch 0002): the manager gives up a little before, so that no answer of ours comes after the
-// engine's own.
+// engine's own. A request that comes before the session is ready (ATTACHED, NEGOTIATING: the phone asks as it connects)
+// is held and answered when the session comes, within the same 450 ms from its coming; else the engine's default stands.
 inline constexpr std::chrono::milliseconds kFocusWait{450};
 
 class Session {
@@ -60,10 +61,13 @@ public:
     // ---- the model's operations ---------------------------------------------------------------------------------
     Said show(Shown shown, uint32_t width, uint32_t height);   // L8's grant, through the shell
     Said withdraw();
-    Said end();                                        // the person ends the session
+    Said end();                                        // the person ends the session (or the start of one)
+    Said connect();                                    // the person starts it again, the phone still plugged in
     Said media(bool play);                             // Nina's play and pause, the card's key
     Said lease(Role role, Lease lease);                // the audio service's answer (its node port, by the node)
     void audio_gone();                                 // the audio service went away: what it granted is no more
+    bool audio_wanted() const;                         // ... and the phone still holds focus that needs it back
+    void audio_back();                                 // it is there again: each such role asked anew, the session goes on
     Said native_guidance(bool on);
     Said car(bool driving, bool night);
 
@@ -87,6 +91,12 @@ private:
         Clock::time_point until;
     };
 
+    struct Held {              // a focus request that came before the session was ready (ATTACHED, NEGOTIATING)
+        uint32_t id;
+        std::string kind, request;
+        Clock::time_point until;   // its 450 ms, from when it came: past it, the engine's default is the answer
+    };
+
     bool in_session() const;   // READY or PRESENTING: the phone talks
     bool linked() const;       // ATTACHED to PRESENTING: there is something to end
     void phase(Phase p, Problem why = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_PROBLEM);
@@ -95,6 +105,7 @@ private:
     void reply_audio(uint32_t id, const char* state);
     void reply_nav(uint32_t id, bool projected);
     void focus(const json::Object& e, Clock::time_point now);
+    void answer(uint32_t id, const std::string& kind, const std::string& request, Clock::time_point until);
     void set_lease(Role r, Lease l);
     Lease lease_of(Role r) const;
     Role role_for(const std::string& request) const;
@@ -110,6 +121,8 @@ private:
     bool night_ = false;
     bool changed_ = true;
     std::map<Role, Pending> pending_;
+    std::vector<Held> held_;       // in the order they came
+    std::map<Role, AudioAsk::Mode> again_;   // granted when the audio service went: asked again when it is back
     std::vector<std::string> commands_;
     std::vector<AudioAsk> audio_;
 };

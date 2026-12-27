@@ -14,6 +14,7 @@ constexpr Phase READY = system_android_auto_ProjectionPhase_ProjectionPhase_PROJ
 constexpr Phase PRESENTING = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_PRESENTING;
 constexpr Phase RELEASING = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_RELEASING;
 constexpr Phase FAILED = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_FAILED;
+constexpr Phase DISCONNECTED = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_DISCONNECTED;
 
 constexpr Problem NO_PROBLEM = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_PROBLEM;
 constexpr Problem NO_CREDENTIAL = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_CREDENTIAL;
@@ -86,6 +87,7 @@ const char* Session::word(Phase p) {
         case PRESENTING: return "presenting";
         case RELEASING: return "releasing";
         case FAILED: return "failed";
+        case DISCONNECTED: return "disconnected";
         default: return "unknown";
     }
 }
@@ -164,6 +166,8 @@ void Session::clear() {
     state_.has_next_turn = true;
     state_.next_turn = {};
     pending_.clear();
+    again_.clear();
+    held_.clear();   // a request held for a session that did not come: the engine's own default answers it
     changed_ = true;
 }
 
@@ -242,6 +246,8 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         // Theia started the engine again: whatever failed with the last one is over, a missing key too (a car that has
         // just got its key starts the bridge again, the phone still plugged in); the new engine says its own
         else if (state_.phase == FAILED) phase(IDLE);
+        // Nor does a new bridge know of the person's Disconnect: it takes the phone as it finds it
+        else if (state_.phase == DISCONNECTED) phase(IDLE);
         return;
     }
     if (!hello_ok_) {
@@ -251,7 +257,8 @@ void Session::event(const json::Object& e, Clock::time_point now) {
     if (name == "attached") {
         const std::string t = e.text("transport");
         if (t != "usb" && t != "wifi") { say("attached with an unknown transport: dropped"); return; }
-        if (state_.phase != IDLE) { say(std::string("attached in ") + word(state_.phase) + ": dropped"); return; }
+        // ATTACHED already: the person's Connect, which the bridge confirms
+        if (state_.phase != IDLE && state_.phase != ATTACHED) { say(std::string("attached in ") + word(state_.phase) + ": dropped"); return; }
         state_.transport = t == "usb" ? USB : WIFI;
         phase(ATTACHED);
         return;
@@ -276,6 +283,13 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         pending_[SYSTEM] = {0, "", Clock::time_point::max()};
         set_lease(SYSTEM, ASKED);
         ask(AudioAsk::Kind::Request, SYSTEM);
+        // What the phone asked before the session was ready, answered now, within the time it had (S08)
+        std::vector<Held> held;
+        held.swap(held_);
+        for (const auto& h : held) {
+            if (h.until > now) answer(h.id, h.kind, h.request, h.until);
+            else say("a focus request held past its time: the engine's default answered it");
+        }
         return;
     }
     if (name == "focus") {
@@ -303,7 +317,8 @@ void Session::event(const json::Object& e, Clock::time_point now) {
     }
     if (name == "ended") {
         const std::string why = e.text("why");
-        if (why == "phone" || why == "person") phase(IDLE);
+        if (why == "person") phase(DISCONNECTED);   // the person's End: the phone is still there, Connect starts it again
+        else if (why == "phone") phase(IDLE);
         else if (why == "no_credential") phase(FAILED, NO_CREDENTIAL);
         else if (why == "handshake") phase(FAILED, HANDSHAKE);
         else if (why == "size") phase(FAILED, SIZE);
@@ -331,10 +346,21 @@ void Session::focus(const json::Object& e, Clock::time_point now) {
     const auto id = e.number("id");
     if (!id) { say("focus request without its id: dropped"); return; }   // nothing to answer to: the engine's default
     const std::string kind = e.text("kind"), request = e.text("request");
+    // Before the session is ready (the phone asks its focus as it connects: a media app that resumes, S08): held, and
+    // answered as the session comes, within the 450 ms it has from now. No session by then: the engine's default.
+    if ((state_.phase == ATTACHED || state_.phase == NEGOTIATING) && (kind == "audio" || kind == "nav")) {
+        say("focus request before the session: held");
+        held_.push_back({*id, kind, request, now + kFocusWait});
+        return;
+    }
+    answer(*id, kind, request, now + kFocusWait);
+}
+
+void Session::answer(uint32_t id, const std::string& kind, const std::string& request, Clock::time_point until) {
     if (kind == "nav") {
         // The phone guides only with the projected focus, and never while native navigation guides (AA-T03)
         const bool projected = in_session() && request == "NAV_FOCUS_PROJECTED" && !native_;
-        reply_nav(*id, projected);
+        reply_nav(id, projected);
         if (state_.nav_projected != projected) {
             state_.nav_projected = projected;
             changed_ = true;
@@ -342,32 +368,38 @@ void Session::focus(const json::Object& e, Clock::time_point now) {
         }
         return;
     }
-    if (kind != "audio" || !in_session()) { reply_audio(*id, "AUDIO_FOCUS_STATE_LOSS"); return; }
+    if (kind != "audio" || !in_session()) { reply_audio(id, "AUDIO_FOCUS_STATE_LOSS"); return; }
     if (request == "AUDIO_FOCUS_RELEASE") {   // the phone gives back all it holds; System is the session's, not its focus
         give_back(false);
         for (const Role r : kRoles) {
             if (r == SYSTEM) continue;
             set_lease(r, LEASE_NONE);
             pending_.erase(r);
+            again_.erase(r);
         }
-        reply_audio(*id, "AUDIO_FOCUS_STATE_LOSS");
+        reply_audio(id, "AUDIO_FOCUS_STATE_LOSS");
         return;
     }
     const Role r = role_for(request);
     if (r == system_android_auto_ProjectionRole_ProjectionRole_PROJECTION_ROLE_UNKNOWN) {
         say("focus request of no known kind: answered loss");
-        reply_audio(*id, "AUDIO_FOCUS_STATE_LOSS");
+        reply_audio(id, "AUDIO_FOCUS_STATE_LOSS");
         return;
     }
     // Answered from the lease (§6.4): the audio service's answer comes as Lease. A request of the same role before it
     // takes the older one's place; the older one gets the engine's own default.
     if (pending_.count(r)) say(std::string("focus request for ") + word(r) + " in place of an unanswered one");
-    pending_[r] = {*id, request, now + kFocusWait};
+    pending_[r] = {id, request, until};
     set_lease(r, ASKED);
     ask(AudioAsk::Kind::Request, r, request == "AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK" ? AudioAsk::Mode::MayDuck : AudioAsk::Mode::Gain);
 }
 
 void Session::tick(Clock::time_point now) {
+    for (auto h = held_.begin(); h != held_.end();) {
+        if (h->until > now) { ++h; continue; }
+        say("a focus request held past its time: the engine's default answers it");
+        h = held_.erase(h);
+    }
     for (auto i = pending_.begin(); i != pending_.end();) {
         if (i->second.until > now) { ++i; continue; }
         say(std::string("no lease answer for ") + word(i->first) + " in time: the engine answers loss");
@@ -408,9 +440,22 @@ Said Session::withdraw() {
 
 Said Session::end() {
     if (!linked()) return Said::Refused;
-    send(json::Object().set("command", "end").set("generation", state_.generation));
+    // A session's end names its generation (CON-T08); before the session there is none: the start the bridge is making
+    if (in_session()) send(json::Object().set("command", "end").set("generation", state_.generation));
+    else send(json::Object().set("command", "end"));
     phase(RELEASING);
     clear();   // its grants are given back now, not when the bridge confirms (PRJ-T03)
+    return Said::Ok;
+}
+
+Said Session::connect() {
+    // After the person's End, or when the bridge gave up taking the phone again (failed(transport)): the phone is still
+    // plugged in, and the person asks for it again. The bridge confirms with attached, or says detached.
+    const bool after_end = state_.phase == DISCONNECTED;
+    const bool given_up = state_.phase == FAILED && state_.problem == TRANSPORT;
+    if (!connected_ || !hello_ok_ || (!after_end && !given_up)) return Said::Refused;
+    send(json::Object().set("command", "connect"));
+    phase(ATTACHED);
     return Said::Ok;
 }
 
@@ -445,12 +490,34 @@ Said Session::lease(Role role, Lease lease) {
 
 void Session::audio_gone() {
     // What it granted is no more, and nobody is left to tell its streams apart: each held role is silent at once. An
-    // unanswered request is left to the engine's own default.
+    // unanswered request is left to the engine's own default. The phone was told GAIN and is not told otherwise (the
+    // engine takes no focus word of ours but an answer to its request): what it holds, and System's lease for the
+    // session, are asked again when the service is back (audio_back), and the session goes on.
+    for (const Role r : kRoles) {
+        const Lease l = lease_of(r);
+        if (in_session() && (l == GRANTED || l == DUCKED || (r == SYSTEM && l == ASKED)))
+            again_[r] = r == GUIDANCE ? AudioAsk::Mode::MayDuck : AudioAsk::Mode::Gain;
+    }
     for (const Role r : kRoles) {
         if (pending_.erase(r)) set_lease(r, LEASE_NONE);
         else if (lease_of(r) == GRANTED || lease_of(r) == DUCKED) lease(r, LOST);
     }
     audio_.clear();
+}
+
+bool Session::audio_wanted() const { return in_session() && !again_.empty(); }
+
+void Session::audio_back() {
+    std::map<Role, AudioAsk::Mode> again;
+    again.swap(again_);
+    if (!in_session()) return;
+    for (const auto& [r, mode] : again) {
+        if (pending_.count(r)) continue;   // the phone has asked it anew meanwhile
+        say(std::string("the audio service is back: ") + word(r) + " asked again");
+        pending_[r] = {0, "", Clock::time_point::max()};   // no engine waits: the phone holds its focus already
+        set_lease(r, ASKED);
+        ask(AudioAsk::Kind::Request, r, mode);
+    }
 }
 
 Said Session::native_guidance(bool on) {

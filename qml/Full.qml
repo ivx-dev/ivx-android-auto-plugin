@@ -56,6 +56,13 @@ Content {
         enabled: full.model.available
         onPressed: full.model.call("end", {})
     }
+    Button {
+        objectName: "android-auto.connect"
+        visible: !full.shows && full.s.connectable === true   // after Disconnect, the phone still plugged in
+        text: qsTr("Connect")
+        enabled: full.model.available
+        onPressed: full.model.call("connect", {})
+    }
     Projection {
         id: picture
         objectName: "android-auto.picture"

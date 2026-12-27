@@ -23,15 +23,15 @@ the other. Frames, sound and touch never cross here (§3.1).
 | event | fields | what the manager does |
 |---|---|---|
 | `hello` | `version` | reads what follows when it is 1. When the last bridge went away during a session, the manager has `failed(engine)`; this hello (Theia started the engine again) ends that failure |
-| `attached` | `transport`: `usb` or `wifi` | idle to `attached`. In any other phase it is dropped. After a failure, the phone must first be gone (`detached`) |
+| `attached` | `transport`: `usb` or `wifi` | idle to `attached`; in `attached` (after the person's Connect) it confirms it. In any other phase it is dropped. After a failure, the phone must first be gone (`detached`) |
 | `negotiating` | | `attached` to `negotiating` |
 | `session` | `phone` (its label, at most 47 bytes kept), `width`, `height` (the negotiated video size) | from `attached` or `negotiating` to `ready`; the generation is one more |
-| `focus` | `id`, `kind` (`audio`, `nav`), `request` | the engine's focusRequest as it came (engine/EVENTS.md, 0002); answered with `focus_reply` below |
+| `focus` | `id`, `kind` (`audio`, `nav`), `request` | the engine's focusRequest as it came (engine/EVENTS.md, 0002); answered with `focus_reply` below. One that comes in `attached` or `negotiating` is held and answered when the session comes, within 450 ms of its coming (below) |
 | `now_playing` | `title`, `artist`, `playing` | kept for the simple face, in a session only |
 | `next_turn` | `guiding`, `road`, `distance_m`, `turn` | likewise |
 | `calling` | `on` | the phone reports a call, or no call. Nothing is ever hung up because of it |
-| `ended` | `why`: `phone`, `person`, `no_credential`, `handshake`, `size`, `transport`, `engine` | `phone` and `person`: idle. The others: `failed` with that problem. An unknown `why` counts as `engine`. Every grant is given back |
-| `detached` | | the phone is gone: idle, and a failure is over |
+| `ended` | `why`: `phone`, `person`, `no_credential`, `handshake`, `size`, `transport`, `engine` | `phone`: idle. `person`: `disconnected` (the phone is still there; Connect starts it again). The others: `failed` with that problem; `transport` is also the bridge giving up after its tries. An unknown `why` counts as `engine`. Every grant is given back |
+| `detached` | | the phone is gone: idle, and a failure or the person's End is over |
 
 The bridge reads the engine's `status` messages (protobuf text format, engine/EVENTS.md 0004) with the engine's .proto
 files, and sends the manager only the fields above. The manager parses nothing of the phone's protocol.
@@ -46,7 +46,8 @@ files, and sends the manager only the fields above. The manager parses nothing o
 | `lease` | `generation`, `role`, `lease` (`granted`, `ducked`, `lost`) | at each answer of the audio service. The bridge plays that role's stream by it. With `lost`, the stream is silent at once (PRJ-T03) |
 | `present` | `generation`, `shown` (`card`, `simple`, `full`), `frames`, `width`, `height` | L8's grant through the shell. `frames` is true for `full` only: the card and the simple face never get the phone's picture (AA-T01, PRJ-T01). A step of the pane is another `present` of the same generation, never an end (PRJ-T02) |
 | `withdraw` | `generation` | L8 takes the screen back. The session goes on |
-| `end` | `generation` | the person ends the session. The bridge ends it and answers `ended` with `why: person`. Nothing else is sent: a session ending never hangs up a call (§6.6) |
+| `end` | `generation` | the person ends the session. The bridge ends it and answers `ended` with `why: person`. Nothing else is sent: a session ending never hangs up a call (§6.6). In `attached` or `negotiating` it has no `generation` (there is no session): the start under way is ended, likewise |
+| `connect` | | the person's Connect, in `disconnected` or in `failed(transport)`: the phone taken again without unplugging. The manager is `attached` at once; the bridge answers `attached` (and the start), or `detached` when the phone is not listed |
 | `media` | `generation`, `play` | Nina's play and pause (D3), and the card's key |
 
 The tests' stub of the bridge (tests/bridge/stub_bridge.py) speaks this protocol. It plays standin/scripts as the
@@ -96,3 +97,26 @@ What the manager asks of the audio service, and how its answers reach the bridge
   but System's), and when the engine has answered by itself. When the audio service goes, what it granted is `lost`.
 - **The manager never ducks or pauses by itself.** A call taken ducks media because the service says so (Call ducks
   Music to 0.15 and Navigation to 0.4); the bridge plays each stream by the `lease` the manager passes on.
+
+## Added with the connection's states (27 December 2026, the owner's bench)
+
+The bridge's phases and times are in `bridge/README.md`, "The connection's states". The manager's side:
+
+- **`disconnected`** (`PROJECTION_DISCONNECTED`, the model's eighth phase): after the person's End (`ended(person)`), while
+  the phone is still plugged in. The view says "Disconnected" with a **Connect** button (the model's `Connect`
+  operation). `detached` makes it idle; a new bridge's `hello` too, for a new bridge does not know of the End.
+- **Connect** (the model's operation, `ProjectionConnect`): refused unless `disconnected` or `failed(transport)` and a
+  bridge is there; else the `connect` command and `attached` at once.
+- **A session that ends by itself is taken again by the bridge**: the manager hears `ended(phone)` and then `attached`,
+  `negotiating` and a new `session` (the next generation). When the bridge gives up after its tries it says
+  `ended(transport)`: `failed(transport)`, which Connect or a replug ends.
+- **A focus request before the session** (AA-S08: the phone asks media's focus as it connects, a media app resuming):
+  held, not answered LOSS at once, and answered when the session comes, from the audio service's decision, within the
+  450 ms it has from its coming. No session by then: nothing is sent, and the engine's default (LOSS at 500 ms) is the
+  phone's answer. A request held while the start ends goes with it. Navigation's focus is held likewise.
+- **The audio service restarted** (with PipeWire): what it granted is `lost` at once, as before. The phone was told GAIN
+  and the engine takes no focus word of ours that is not an answer to its request, so the phone cannot be told LOSS to
+  ask again: when the service is there again (the manager looks every second while the phone holds a role it had
+  granted), each role the phone still holds, and System's for the session, is asked again (no engine waits: no focus
+  reply), and its grant reopens the role's stream. The session goes on with its generation. A role the phone gave back
+  meanwhile is not asked.

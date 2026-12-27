@@ -2,7 +2,7 @@ import QtQml
 import IVX.Catalog
 
 // The pane's first step (the room the shell grants, in its pixels): never the phone's screen (AA-T01), only what the phone tells. Who is
-// connected, what plays, the next turn; Play or Pause, and Disconnect, which only a person presses. Shown, it is the
+// connected, what plays, the next turn; Play or Pause, and Disconnect, which only a person presses, as Connect after it. Shown, it is the
 // shell's grant of the simple class (Show, no frames); gone, the screen is given back, never the session ended.
 Content {
     id: simple
@@ -70,6 +70,12 @@ Content {
             text: qsTr("Disconnect")
             ghost: true
             onPressed: simple.model.call("end", {})
+        }
+        Button {
+            objectName: "android-auto.connect"
+            visible: simple.model.available && simple.s.connectable === true   // after Disconnect, the phone still plugged in
+            text: qsTr("Connect")
+            onPressed: simple.model.call("connect", {})
         }
     }
 }

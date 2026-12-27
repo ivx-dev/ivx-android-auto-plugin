@@ -30,6 +30,7 @@ constexpr int kReach = 100, kAnswer = 300;
 constexpr int kRenewEvery = 10000;          // ms; a Gain lease not renewed ends after 30 s
 constexpr uint32_t kPromptMs = 15000;       // a prompt's lease (MayDuck), the longest the service gives
 constexpr int kAfterWait = 460;             // ms after a request: the session's clock, when no bridge message comes
+constexpr int kAudioBackEvery = 1000;       // ms: the audio service looked for again, while the phone holds what it granted
 constexpr const char* kPart = "android-auto";   // the system part in plugin.yaml
 
 // The part's role for each of the phone's: its call and its assistant are both two-way voice, the part's Call
@@ -181,6 +182,23 @@ void AndroidAutoPlugin::handle_info(const char* info, AndroidAutoPluginState& s)
         s.decided = 0;
         s.session->audio_gone();
         flush(*this, s);
+        if (s.session->audio_wanted()) rt::process_timers().send_after(kAudioBackEvery, *this, "audio_back");
+        return;
+    }
+    if (i == "audio_back") {   // it restarts (with PipeWire, say): when it is there again, what the phone holds is asked anew
+        if (!s.session->audio_wanted()) return;
+        if (!s.audio) {
+            auto client = std::make_shared<AudioClient>();
+            if (!client->ref.connect(kReach)) {
+                rt::process_timers().send_after(kAudioBackEvery, *this, "audio_back");
+                return;
+            }
+            client->ref.monitor(*this);
+            s.audio = std::move(client);
+        }
+        log().info("the audio service is back");
+        s.session->audio_back();
+        flush(*this, s);
         return;
     }
     if (i != "bridge") return;
@@ -250,6 +268,10 @@ ProjectionAnswer AndroidAutoPlugin::handle_call(const ProjectionWithdraw&, Andro
 
 ProjectionAnswer AndroidAutoPlugin::handle_call(const ProjectionEnd&, AndroidAutoPluginState& s) {
     ANSWERED(s.session->end());
+}
+
+ProjectionAnswer AndroidAutoPlugin::handle_call(const ProjectionConnect&, AndroidAutoPluginState& s) {
+    ANSWERED(s.session->connect());
 }
 
 ProjectionAnswer AndroidAutoPlugin::handle_call(const ProjectionMedia& m, AndroidAutoPluginState& s) {

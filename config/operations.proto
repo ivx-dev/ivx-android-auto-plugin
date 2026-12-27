@@ -12,4 +12,5 @@ service ProjectionControl {
     rpc Media(ProjectionMedia) returns (ProjectionAnswer);
     rpc NativeGuidance(ProjectionNativeGuidance) returns (ProjectionAnswer);
     rpc Car(ProjectionCar) returns (ProjectionAnswer);
+    rpc Connect(ProjectionConnect) returns (ProjectionAnswer);
 }

@@ -65,6 +65,10 @@ THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionNativeGuidance)
 #define THEIA_CODEC_system_android_auto_ProjectionCar
 THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionCar)
 #endif
+#ifndef THEIA_CODEC_system_android_auto_ProjectionConnect
+#define THEIA_CODEC_system_android_auto_ProjectionConnect
+THEIA_DECLARE_REMOTE_CODEC(system_android_auto_ProjectionConnect)
+#endif
 
 // FC-wide enum aliases — the enum TYPE and each VALUE inside the FC namespace, so
 // impl code writes the readable `ProjectionPhase` / `PROJECTION_PHASE_UNKNOWN`
@@ -82,6 +86,7 @@ inline constexpr ProjectionPhase PROJECTION_READY = system_android_auto_Projecti
 inline constexpr ProjectionPhase PROJECTION_PRESENTING = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_PRESENTING;
 inline constexpr ProjectionPhase PROJECTION_RELEASING = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_RELEASING;
 inline constexpr ProjectionPhase PROJECTION_FAILED = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_FAILED;
+inline constexpr ProjectionPhase PROJECTION_DISCONNECTED = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_DISCONNECTED;
 using ProjectionProblem = system_android_auto_ProjectionProblem;
 inline constexpr ProjectionProblem PROJECTION_NO_PROBLEM = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_PROBLEM;
 inline constexpr ProjectionProblem PROJECTION_NO_CREDENTIAL = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_CREDENTIAL;

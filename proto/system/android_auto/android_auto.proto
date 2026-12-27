@@ -15,6 +15,7 @@ enum ProjectionPhase {
     ProjectionPhase_PROJECTION_PRESENTING = 5;
     ProjectionPhase_PROJECTION_RELEASING = 6;
     ProjectionPhase_PROJECTION_FAILED = 7;
+    ProjectionPhase_PROJECTION_DISCONNECTED = 8;
 }
 
 enum ProjectionProblem {
@@ -107,6 +108,10 @@ message ProjectionWithdraw {
 }
 
 message ProjectionEnd {
+    // empty body
+}
+
+message ProjectionConnect {
     // empty body
 }
 

@@ -1,0 +1,6 @@
+# AA-S08: the phone asks media's focus as it connects, before the session is ready (a media app that resumes playing)
+- {at: 0,    do: bridge, event: {event: attached, transport: usb}}
+- {at: 0,    do: bridge, event: {event: negotiating}}
+- {at: 0.1,  do: focus, kind: audio, request: AUDIO_FOCUS_GAIN}
+- {at: 0.25, do: bridge, event: {event: session, phone: "Stand-in phone 7", width: 1280, height: 720}}
+- {at: 0.5,  do: end}

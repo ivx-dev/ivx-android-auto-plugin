@@ -51,6 +51,7 @@ using ProjectionEnd = system_android_auto_ProjectionEnd;
 using ProjectionMedia = system_android_auto_ProjectionMedia;
 using ProjectionNativeGuidance = system_android_auto_ProjectionNativeGuidance;
 using ProjectionCar = system_android_auto_ProjectionCar;
+using ProjectionConnect = system_android_auto_ProjectionConnect;
 
 
 
