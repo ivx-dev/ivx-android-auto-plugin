@@ -1,0 +1,36 @@
+# Android Auto's engine: the phone on the cable, and the one process that reads the head unit's credential. It listens to nothing of the
+# network, and keeps nothing: its own files are in memory and go with it.
+[Unit]
+Description=IVX Android Auto: the engine
+After=systemd-tmpfiles-setup.service
+# Without the plugin there is nobody to show it to.
+ConditionPathExists=/usr/libexec/ivx/android-auto/android_auto
+
+[Service]
+ExecStart=/usr/libexec/ivx-android-auto/openautocore
+User=ivx-android-auto
+Environment=IVX_AA_CERT_FILE=/security-zone/android-auto/cert.pem IVX_AA_KEY_FILE=/security-zone/android-auto/key.pem
+# IVX_AA_BT_HANDOFF is not set: no Android Auto without a cable yet, and so the phone's plugin offers none.
+Environment=IVX_AA_STATE_DIR=/run/ivx-android-auto-engine
+WorkingDirectory=/run/ivx-android-auto-engine
+RuntimeDirectory=ivx-android-auto-engine
+RuntimeDirectoryMode=0700
+# For its own files; the memory it shares with the bridge is its user's by its own word (engine/patches/transport/0004).
+UMask=0077
+Restart=always
+RestartSec=2
+MemoryMax=256M
+MemorySwapMax=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# The phone alone: which one is its own, udev's rule says (70-ivx-android-auto.rules).
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

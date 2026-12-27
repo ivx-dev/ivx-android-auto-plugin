@@ -1,0 +1,43 @@
+# Android Auto's bridge: the engine's picture for the screen, and its sound, one stream for each role of the car's audio service.
+# It ends when the engine does not answer, and comes again. Wants, not BindsTo: with that it would stay down after the engine's end.
+[Unit]
+Description=IVX Android Auto: picture and sound
+Wants=ivx-android-auto-engine.service
+After=ivx-android-auto-engine.service
+ConditionPathExists=/usr/libexec/ivx/android-auto/android_auto
+
+[Service]
+# 1280x720 is the size a phone has; the margins leave the 1280x400 of the whole width (qml/Full.qml).
+Environment="IVX_AA_DECODER=@DECODER@" "IVX_AA_CONVERT=@CONVERT@" IVX_AA_VIDEO=1280x720 IVX_AA_MARGINS=0x320
+EnvironmentFile=-/etc/ivx/android-auto.env
+ExecStart=/usr/libexec/ivx-android-auto/ivx-prj-bridge --decoder ${IVX_AA_DECODER} --convert ${IVX_AA_CONVERT} --video ${IVX_AA_VIDEO} --margins ${IVX_AA_MARGINS}
+User=ivx-android-auto
+# ivx-projection: the frame socket's group, the System UI's. pipewire: the way to the car's sound. video: the board's decoder.
+SupplementaryGroups=ivx-projection pipewire video
+Environment=PIPEWIRE_RUNTIME_DIR=/run/pipewire HOME=/run/ivx-android-auto-bridge XDG_CACHE_HOME=/run/ivx-android-auto-bridge
+# The folder is open to go through (0751): the System UI and the phone's plugin reach their own socket in it, each by its group. It stays
+# over a restart, for others have it open.
+RuntimeDirectory=ivx-plugins/android-auto ivx-android-auto-bridge
+RuntimeDirectoryMode=0751
+RuntimeDirectoryPreserve=restart
+UMask=0077
+Restart=always
+RestartSec=2
+MemoryMax=384M
+MemorySwapMax=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# The engine's user, for the memory between the two is that user's: but not the engine's credential, neither by its own way nor through
+# the engine's process.
+InaccessiblePaths=-/security-zone/android-auto
+PrivatePIDs=yes
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

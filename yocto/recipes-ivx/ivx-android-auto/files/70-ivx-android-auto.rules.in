@@ -1,0 +1,13 @@
+# A phone on the cable, for Android Auto's engine alone. ID_USB_INTERFACES is udev's own list of what the device offers (class, subclass,
+# protocol). Nothing with keys (class 03) is ever the engine's.
+ACTION=="remove", GOTO="ivx_android_auto_end"
+SUBSYSTEM!="usb", GOTO="ivx_android_auto_end"
+ENV{DEVTYPE}!="usb_device", GOTO="ivx_android_auto_end"
+ENV{ID_USB_INTERFACES}=="*:03????:*", GOTO="ivx_android_auto_end"
+# In its normal mode: photographs and files, or adb
+ENV{ID_USB_INTERFACES}=="*:060101:*|*:ff4201:*", OWNER="ivx-android-auto", MODE="0600"
+# or files in Android's own way, an interface that others have too: of these makers alone
+ATTR{idVendor}=="@MAKERS@", ENV{ID_USB_INTERFACES}=="*:ffff00:*", OWNER="ivx-android-auto", MODE="0600"
+# Switched to Android Auto (Android Open Accessory)
+ATTR{idVendor}=="18d1", ATTR{idProduct}=="2d0[0-5]", OWNER="ivx-android-auto", MODE="0600"
+LABEL="ivx_android_auto_end"

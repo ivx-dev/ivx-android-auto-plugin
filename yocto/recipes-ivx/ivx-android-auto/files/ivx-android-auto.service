@@ -1,0 +1,30 @@
+# The Android Auto plugin's process. A unit of its own, for the bridge's socket is its user's; Theia's supervisor runs all its children as one.
+[Unit]
+Description=IVX plugin: Android Auto
+Wants=ivx-android-auto-bridge.service
+After=ivx-android-auto-bridge.service systemd-modules-load.service
+ConditionPathExists=/usr/libexec/ivx/android-auto/android_auto
+
+[Service]
+ExecStart=/usr/libexec/ivx/android-auto/android_auto
+Environment=THEIA_CONFIG=/usr/libexec/ivx/android-auto/android_auto.json
+User=ivx-android-auto
+UMask=0077
+Restart=always
+RestartSec=2
+MemoryMax=64M
+MemorySwapMax=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Not the engine's credential, neither by its own way nor through the engine's process.
+InaccessiblePaths=-/security-zone/android-auto
+PrivatePIDs=yes
+RestrictAddressFamilies=AF_UNIX AF_TIPC
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

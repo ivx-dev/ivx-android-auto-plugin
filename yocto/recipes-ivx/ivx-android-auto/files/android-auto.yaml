@@ -1,0 +1,4 @@
+name: android-auto
+unit: ivx-android-auto-bridge.service
+socket: unix:///run/ivx-plugins/android-auto/bridge.sock
+audio: {roles: [Music, Navigation, Call, System]}

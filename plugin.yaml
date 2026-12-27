@@ -16,7 +16,7 @@ view:
   presentations: [{id: full, kind: full, head: false, edge: true}, {id: card, kind: card, compact: true}]
 system:
   # No `folders: [run]`: that would make /run/ivx-plugins/android-auto 0750 theia:theia, closed to the phone plugin. The
-  # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0750) for the
+  # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0751) for the
   # bridge's socket and the wireless hand-over; nothing of the phone's is kept (§6.8).
   memory_mb: 64
   # The bridge's sound, one part of several roles (audiod/README.md); the phone's assistant is a Call.
