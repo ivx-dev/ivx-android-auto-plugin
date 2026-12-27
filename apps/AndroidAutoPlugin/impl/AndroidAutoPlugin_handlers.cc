@@ -142,7 +142,7 @@ void AndroidAutoPlugin::init(AndroidAutoPluginState& s) {
     s.bridge = std::make_unique<prj::Bridge>(path, [this] { ::theia::runtime::post_info(*this, "bridge"); });
     s.bridge->start();
     s.attach = std::make_unique<ivx::plugin::Attach>(ivx::plugin::Peer::Core,
-                                                     ivx::plugin::Identity{tipc_instance(), "android-auto", s.start, "0.1.7", ""});
+                                                     ivx::plugin::Identity{tipc_instance(), "android-auto", s.start, "0.2.0", ""});
     rt::process_timers().send_after(kRenewEvery, *this, "renew");
 }
 

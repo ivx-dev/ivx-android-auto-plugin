@@ -22,7 +22,7 @@ python.toolchain(
 bazel_dep(name = "ivx_hmi", version = "0.0.0")
 git_override(
     module_name = "ivx_hmi",
-    commit = "16a2ce8d658048077cd3ace2b3177230dd023b5b",   # audiod: several roles a part, Call and System, the node port's role and Route
+    commit = "e58a10403850be3811522433478a07a8151cf7fa",   # audiod: several roles a part, Call and System, the node port's role and Route
     remote = "https://github.com/ivx-dev/ivx-hmi.git",
 )
 
