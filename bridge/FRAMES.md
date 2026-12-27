@@ -8,10 +8,12 @@ picture goes only to a view the manager has given the full face (IVX-PRJ-001 §3
   `/run/ivx-plugins/android-auto/frames.sock` (`--frames`), 0660 and of the group `ivx-projection` (`--frames-group`):
   the System UI's, not the whole plugin's, so the System UI does not also reach the Bluetooth hand-over beside it. A
   bridge that cannot give it that group does not start. The view connects. One view at a time: a new connection takes
-  the old one's place, and only a connection of the System UI's user (`--view-user`, by default `agl-driver`, the System UI's user; the
+  the old one's place, and only a connection of the System UI's user (`--view-user`, by default `agl-driver`; the
   peer's uid by SO_PEERCRED) is taken. Any other is closed at once, and the log says "a view refused" and nothing more.
-  Where the boundary then is: the System UI's unit also runs the web cards' page processes, which have its user and
-  group. Their renderers are kept off the filesystem by Chromium's sandbox and cannot reach the socket; that holds only
+  The boundary is the group, and the uid a second look: `agl-driver` is not the System UI's alone (other programs of
+  the car run as that user), while `ivx-projection` is given only to the System UI's unit, by its drop-in
+  (SupplementaryGroups=), and never to a user in the user table. Within that unit, which also runs the web cards' page
+  processes with its user and group, their renderers are kept off the filesystem by Chromium's sandbox and cannot reach the socket; that holds only
   while the image leaves the sandbox on (no `QTWEBENGINE_DISABLE_SANDBOX`, no `--no-sandbox`).
 - **A frame.** One packet per frame: a flat JSON object, with the frame's memory as one file descriptor in
   `SCM_RIGHTS`.
