@@ -19,7 +19,7 @@ The image says which commit: `SRCREV_own`, and `SRCREV_hmi`, its own commit of i
 | `IVX_AA_DECODER`, `IVX_AA_CONVERT` | `avdec_h264`; to NV12 | the board's decoder of H.264. Its package is the board's to bring |
 | `IVX_AA_PHONE_MAKERS` | `18d1\|04e8` | makers whose phones are taken by the vendor's own interface alone (USB `ff/ff/00`) |
 
-On the unit, `/etc/ivx/android-auto.env` says over `IVX_AA_DECODER`, `IVX_AA_CONVERT`, `IVX_AA_VIDEO` and `IVX_AA_MARGINS`.
+On the unit, the configuration package's `/etc/ivx/target.d/android-auto.env`, and over it `/etc/ivx/android-auto.env` by hand, say over `IVX_AA_DECODER`, `IVX_AA_CONVERT`, `IVX_AA_VIDEO` and `IVX_AA_MARGINS`.
 
 The head unit's credential is in no package: `/security-zone/android-auto/cert.pem` and `key.pem`, brought by the car's owner. The engine
 alone reads them; the bridge and the plugin's process have the same user, and their units keep the folder and the engine's process from them.
