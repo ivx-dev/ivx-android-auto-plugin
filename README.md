@@ -82,6 +82,7 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | 0012 | media keys from the frontend: the transport's type 15, key (`patches/transport/0003`, protocolVersion 3), to the phone as play (126) or pause (127) key events; nothing else (D3) | done: built; the stand-in engine gets the manager's play and pause through the bridge (bridge_test) |
 | 0013 | the transport's memory for its user alone, 0600 (`patches/transport/0004`): it was readable by every process | done: built; seen on the running engine |
 | 0014 | only a phone is a phone: a device is judged by its interfaces, not taken for its class 0xEF (webcams, microphones), and one that the engine may not open is left out, unsaid | done: built; `engine/tests/run.sh`, with controls |
+| 0015 | room for the phone's largest transfer: the USB read has 64 KiB, not 16384, so a full frame (16384 and its header) no longer overflows it and ends the session, as the phone's first media audio did on the bench | done: applies after 0014 (`engine/apply.sh`), compiles; not yet run on a phone |
 
 ## The wireless start: the phone plugin's part
 

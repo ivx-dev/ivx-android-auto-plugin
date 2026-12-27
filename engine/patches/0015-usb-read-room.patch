@@ -1,0 +1,44 @@
+IVX engine patch 0015: room for the phone's largest transfer.
+Upstream read the phone in 16384-byte bulk transfers. A frame is 16384 bytes of payload and a header of up to 8, so a full frame
+from the phone overflowed the read (LIBUSB_ERROR_OVERFLOW) and ended the session: on the bench, the phone's first media audio. The read
+now has 64 KiB; it still ends at the phone's short packet.
+
+diff --git a/src/DeviceManager/Wired/USBDeviceConnection.cpp b/src/DeviceManager/Wired/USBDeviceConnection.cpp
+index 3961e30..fd5954d 100644
+--- a/src/DeviceManager/Wired/USBDeviceConnection.cpp
++++ b/src/DeviceManager/Wired/USBDeviceConnection.cpp
+@@ -15,6 +15,7 @@
+ // You should have received a copy of the GNU General Public License
+ // along with OpenAutoCore. If not, see <http://www.gnu.org/licenses/>.
+ 
++#include <vector>
+ #include <cstring>
+ #include <DeviceManager/Wired/USBDeviceConnection.hpp>
+ #include <DeviceManager/Common/DmLog.hpp>
+@@ -108,11 +109,15 @@ void USBDeviceConnection::send(const uint8_t* data, size_t len) {
+ }
+ 
+ void USBDeviceConnection::readLoop() {
+-    uint8_t buffer[16384];
++    // IVX (engine patch 0015): room for the largest transfer a phone sends. A frame is 16384 bytes of payload and its
++    // header (up to 8 more); a bulk read smaller than what the phone writes fails with LIBUSB_ERROR_OVERFLOW and ends
++    // the session, as the phone's first media audio did on the bench. A read ends at a short packet, so more room
++    // costs nothing.
++    std::vector<uint8_t> buffer(65536);
+     while (reading_) {
+         int transferred = 0;
+         int rc = libusb_bulk_transfer(handle_.get(), inEndpoint_,
+-                                      buffer, sizeof(buffer),
++                                      buffer.data(), static_cast<int>(buffer.size()),
+                                       &transferred, 1000);
+         if (!reading_) break;
+         if (rc == LIBUSB_ERROR_TIMEOUT) continue;
+@@ -123,7 +128,7 @@ void USBDeviceConnection::readLoop() {
+             break;
+         }
+         if (transferred > 0 && readCallback_) {
+-            readCallback_(buffer, static_cast<size_t>(transferred));
++            readCallback_(buffer.data(), static_cast<size_t>(transferred));
+         }
+     }
+ }
