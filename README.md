@@ -80,6 +80,8 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | 0010 | a heartbeat to the frontend every 500 ms, so a killed engine is seen | done: built; the bridge ends 2 s after the real engine is killed (engine_check.sh) |
 | 0011 | the phone offered the navigation status (as enums, never a picture), media playback status and phone status services, so it sends them; the engine logs what it offers, by kind and channel | done: built; the real engine says it offers all three (engine_check.sh) |
 | 0012 | media keys from the frontend: the transport's type 15, key (`patches/transport/0003`, protocolVersion 3), to the phone as play (126) or pause (127) key events; nothing else (D3) | done: built; the stand-in engine gets the manager's play and pause through the bridge (bridge_test) |
+| 0013 | the transport's memory for its user alone, 0600 (`patches/transport/0004`): it was readable by every process | done: built; seen on the running engine |
+| 0014 | only a phone is a phone: a device is judged by its interfaces, not taken for its class 0xEF (webcams, microphones), and one that the engine may not open is left out, unsaid | done: built; `engine/tests/run.sh`, with controls |
 
 ## The wireless start: the phone plugin's part
 

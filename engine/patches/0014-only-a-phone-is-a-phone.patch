@@ -1,0 +1,166 @@
+IVX engine patch 0014: only a phone is a phone.
+Upstream took every USB device of class 0xEF for one, and of class 0 any with an interface that it had not heard of: webcams, microphones,
+sound cards. The frontend was told "a phone is there" and the driver saw it. Now a device is judged by its interfaces, whatever of the
+two classes it has (include/DeviceManager/Wired/PhoneByInterfaces.hpp, engine/tests), and one that the engine may not open is left out:
+nothing is said of it. One already switched to Android Auto (18d1:2d00, 2d01) is known by its number, as before.
+
+diff --git a/include/DeviceManager/Wired/PhoneByInterfaces.hpp b/include/DeviceManager/Wired/PhoneByInterfaces.hpp
+new file mode 100644
+index 0000000..f6db30b
+--- /dev/null
++++ b/include/DeviceManager/Wired/PhoneByInterfaces.hpp
+@@ -0,0 +1,26 @@
++// IVX (engine patch 0014): whether a USB device is one that Android Auto can be asked of. Told by what it offers, its interfaces, for a
++// device class says little: 0 and 0xEF both mean "see the interfaces", and webcams and sound cards have them too.
++#pragma once
++
++#include <cstdint>
++#include <vector>
++
++namespace ivx {
++
++struct UsbInterface {
++    uint8_t cls, subclass, protocol;
++};
++
++inline bool phoneByInterfaces(uint8_t deviceClass, const std::vector<UsbInterface>& interfaces) {
++    if (deviceClass != 0x00 && deviceClass != 0xEF && deviceClass != 0xFF) return false;  // a hub, a Bluetooth adapter, a disk
++    bool phone = false;
++    for (const auto& i : interfaces) {
++        if (i.cls == 0x03 || i.cls == 0x09) return false;                                   // it has keys, or is a hub
++        phone |= i.cls == 0x06 && i.subclass == 0x01 && i.protocol == 0x01;                 // photographs, and files by the same way
++        phone |= i.cls == 0xFF && i.subclass == 0x42 && i.protocol == 0x01;                 // adb
++        phone |= i.cls == 0xFF && i.subclass == 0xFF && i.protocol == 0x00;                 // files in Android's own way; others have
++    }                                                                                       // it too: whose, the system's USB rule says
++    return phone;
++}
++
++}  // namespace ivx
+diff --git a/include/DeviceManager/Wired/USBDeviceManager.hpp b/include/DeviceManager/Wired/USBDeviceManager.hpp
+index 47c3d09..c20f8aa 100644
+--- a/include/DeviceManager/Wired/USBDeviceManager.hpp
++++ b/include/DeviceManager/Wired/USBDeviceManager.hpp
+@@ -24,6 +24,8 @@
+ // pollDevices(). Non-AOAP Android phones are held in pendingPhones_ until
+ // the consumer requests AOAP setup via beginAoapSetup().
+ 
++#include <array>
++#include <set>
+ #include <atomic>
+ #include <cstdint>
+ #include <functional>
+@@ -135,6 +137,8 @@ private:
+ 
+     std::list<std::unique_ptr<AoapSetup>> aoapSetups_;
+     std::map<std::string, libusb_device*> pendingPhones_;
++    // IVX (engine patch 0014): bus, port, idVendor and idProduct of what the frontend was told of.
++    std::set<std::array<uint16_t, 4>> shown_;
+ 
+     AoapConfig aoapConfig_;
+ 
+diff --git a/src/DeviceManager/Wired/USBDeviceManager.cpp b/src/DeviceManager/Wired/USBDeviceManager.cpp
+index 86a0a24..b6f0094 100644
+--- a/src/DeviceManager/Wired/USBDeviceManager.cpp
++++ b/src/DeviceManager/Wired/USBDeviceManager.cpp
+@@ -24,6 +24,7 @@
+ #include <DeviceManager/Wired/USBDeviceConnection.hpp>
+ #include <DeviceManager/Common/DmLog.hpp>
+ #include <DeviceManager/Wired/USBDeviceManager.hpp>
++#include <DeviceManager/Wired/PhoneByInterfaces.hpp>
+ 
+ // ── AOAP protocol constants ──
+ 
+@@ -278,10 +279,21 @@ void USBDeviceManager::handleUSBDevice(libusb_device* device) {
+ 
+     if (shouldSkipDevice(device, desc)) return;
+ 
++    // IVX (engine patch 0014): one that may not be opened is nobody's phone here (the system's USB rule gives the right to phones alone).
++    // Nothing is said of it to the frontend, neither now nor when it goes.
++    libusb_device_handle* probe = nullptr;
++    if (const int rc = libusb_open(device, &probe); rc != LIBUSB_SUCCESS || !probe) {
++        DM_LOG(info) << "USBDeviceManager: left out, it cannot be opened (" << std::hex << desc.idVendor << ":" << desc.idProduct
++                     << std::dec << "): " << libusb_strerror(static_cast<libusb_error>(rc));
++        return;
++    }
++    libusb_close(probe);
++
+     uint8_t bus = libusb_get_bus_number(device);
+     uint8_t port = libusb_get_port_number(device);
+     std::string id = "usb:" + std::to_string(bus) + ":" + std::to_string(port);
+     std::string name = readUsbDeviceName(device, desc);
++    shown_.insert({bus, port, desc.idVendor, desc.idProduct});
+ 
+     if (isAOAPDevice(desc)) {
+         DM_LOG(info) << "USBDeviceManager: AOAP device ready: " << id
+@@ -305,6 +317,8 @@ void USBDeviceManager::handleUSBDevice(libusb_device* device) {
+ void USBDeviceManager::handleUSBDeviceRemoved(const RemovedDevice& removed) {
+     if (!running_) return;
+ 
++    if (shown_.erase({removed.bus, removed.port, removed.vid, removed.pid}) == 0) return;  // IVX: one that was left out
++
+     std::string id = "usb:" + std::to_string(removed.bus) + ":" + std::to_string(removed.port);
+ 
+     // Drop the reference held for a phone awaiting AOAP setup — the handle is
+@@ -344,57 +358,26 @@ std::string USBDeviceManager::readUsbDeviceName(libusb_device* device,
+     return manufacturer + " " + product;
+ }
+ 
+-// Classes that indicate a device is not an Android phone.
+-static bool isSkippedClass(uint8_t cls) {
+-    switch (cls) {
+-        case 1:    // audio
+-        case 2:    // CDC/comm
+-        case 3:    // HID
+-        case 5:    // physical
+-        case 7:    // printer
+-        case 8:    // mass storage
+-        case 9:    // hub
+-        case 0x0B: // smart card
+-        case 0x0E: // video
+-        case 0xE0: // wireless controller (BT/WiFi adapters)
+-            return true;
+-        default:
+-            return false;
+-    }
+-}
+-
+-// ADB uses class 0xFF, subclass 0x42, protocol 0x01.
+-static bool isAndroidInterface(const libusb_interface_descriptor& alt) {
+-    return alt.bInterfaceClass == 0xFF &&
+-           alt.bInterfaceSubClass == 0x42 &&
+-           alt.bInterfaceProtocol == 0x01;
+-}
+-
+ bool USBDeviceManager::shouldSkipDevice(libusb_device* device,
+                                         const libusb_device_descriptor& desc) const {
+     if (desc.idVendor == kLinuxRootHubVendorId) return true;
+     if (isAOAPDevice(desc)) return false;
+-    if (desc.bDeviceClass != 0) return isSkippedClass(desc.bDeviceClass);
+ 
+     libusb_config_descriptor* config = nullptr;
+     if (libusb_get_active_config_descriptor(device, &config) != 0) {
+         return true;
+     }
+ 
+-    bool looksLikePhone = false;
+-    for (int i = 0; i < config->bNumInterfaces && !looksLikePhone; ++i) {
++    std::vector<ivx::UsbInterface> interfaces;
++    for (int i = 0; i < config->bNumInterfaces; ++i) {
+         const auto& iface = config->interface[i];
+-        for (int a = 0; a < iface.num_altsetting && !looksLikePhone; ++a) {
++        for (int a = 0; a < iface.num_altsetting; ++a) {
+             const auto& alt = iface.altsetting[a];
+-            if (isAndroidInterface(alt)) { looksLikePhone = true; break; }
+-            if (alt.bInterfaceClass == 0x06) { looksLikePhone = true; break; }
+-            if (alt.bInterfaceClass != 0xFF && !isSkippedClass(alt.bInterfaceClass)) {
+-                looksLikePhone = true; break;
+-            }
++            interfaces.push_back({alt.bInterfaceClass, alt.bInterfaceSubClass, alt.bInterfaceProtocol});
+         }
+     }
+     libusb_free_config_descriptor(config);
+-    return !looksLikePhone;
++    return !ivx::phoneByInterfaces(desc.bDeviceClass, interfaces);
+ }
+ 
+ bool USBDeviceManager::isAOAPDevice(const libusb_device_descriptor& desc) const {
