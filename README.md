@@ -75,6 +75,18 @@ manager over TIPC in a network namespace of its own (`block-network`), as the sh
 | 0011 | the phone offered the navigation status (as enums, never a picture), media playback status and phone status services, so it sends them; the engine logs what it offers, by kind and channel | done: built; the real engine says it offers all three (engine_check.sh) |
 | 0012 | media keys from the frontend: the transport's type 15, key (`patches/transport/0003`, protocolVersion 3), to the phone as play (126) or pause (127) key events; nothing else (D3) | done: built; the stand-in engine gets the manager's play and pause through the bridge (bridge_test) |
 
+## The wireless start: the phone plugin's part
+
+The phone plugin (`ivx-phone-plugin`, M4) is the car's one Bluetooth owner. It registers Android Auto's RFCOMM profile
+(UUID `4de17a00-52cb-11e6-bdf4-0800200c9a66`, channel 12) with BlueZ only while a paired phone is selected and this
+plugin's hand-over socket listens, with `RequireAuthentication` true (the engine had false: the profile is only for a
+bonded, selected phone). It hands the selected phone's connection over as patch 0006 takes it.
+
+- The socket: `/run/ivx-plugins/android-auto/bt-handoff` (`IVX_AA_BT_HANDOFF`), in this plugin's unit's
+  `RuntimeDirectory=ivx-plugins/android-auto`, mode 0660, group `ivx-android-auto`.
+- The phone plugin's unit has `SupplementaryGroups=ivx-android-auto` and `aa_handoff` set to that path.
+
+
     engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 9.1.0, as every IVX repository
     engine/check-no-credential.sh /tmp/engine /tmp/engine/bazel-bin/openautocore
 
