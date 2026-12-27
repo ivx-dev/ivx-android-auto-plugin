@@ -11,6 +11,8 @@ find_package(TheiaNode CONFIG REQUIRED)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core)
 include(GNUInstallDirs)
 add_subdirectory(${IVX_HMI}/plugins/common ${CMAKE_BINARY_DIR}/plugins_common)
+# ivxaudio_pb: the generated codecs name the audio service's messages. Its own node stays out of the build.
+add_subdirectory(${IVX_HMI}/audiod/node ${CMAKE_BINARY_DIR}/audiod_node EXCLUDE_FROM_ALL)
 include(${IVX_HMI}/plugins/plugin.cmake)
-ivx_plugin(android-auto PACKAGE android_auto NODE AndroidAuto QML AndroidAuto.View IMPORTS ivx_plugin
+ivx_plugin(android-auto PACKAGE android_auto NODE AndroidAuto QML AndroidAuto.View IMPORTS ivx_plugin USES ivxaudio
            UNITS yocto/recipes-ivx/ivx-android-auto/files/ivx-android-auto.service)
