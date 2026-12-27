@@ -1,0 +1,21 @@
+diff --git a/src/Lite/InputSourceHandler.cpp b/src/Lite/InputSourceHandler.cpp
+index f8354fe..0da9886 100644
+--- a/src/Lite/InputSourceHandler.cpp
++++ b/src/Lite/InputSourceHandler.cpp
+@@ -191,11 +191,12 @@ void InputSourceHandler::onTouchEvent(uint64_t timestamp,
+     const float normX = clamp01(x);
+     const float normY = clamp01(y);
+ 
+-    const auto toPixel = [](float norm, uint32_t dim, uint32_t margin) -> uint32_t {
++    // IVX (0016): the touch area is the whole video, margins included (the touchscreen of the service
++    // discovery is the video's size), so a point is in the video's own pixels; the margins are not taken
++    // off: with them off a tap landed half a margin too high (the bench, 27 December 2026).
++    const auto toPixel = [](float norm, uint32_t dim, uint32_t /*margin*/) -> uint32_t {
+         auto screen = static_cast<int64_t>(std::lround(norm * static_cast<float>(dim - 1)));
+-        auto video  = screen - static_cast<int64_t>(margin / 2);
+-        auto maxVal = static_cast<int64_t>(dim - margin - 1);
+-        return static_cast<uint32_t>(std::max<int64_t>(0, std::min(video, maxVal)));
++        return static_cast<uint32_t>(std::max<int64_t>(0, std::min<int64_t>(screen, dim - 1)));
+     };
+ 
+     uint32_t px = toPixel(normX, touchWidth_,  marginX_);
