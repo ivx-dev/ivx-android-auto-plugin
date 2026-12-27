@@ -87,8 +87,12 @@ void watch_loop() {
     }
 }
 
+// The time on what the engine sends the phone (a touch, a key, the microphone's sound): microseconds of the wall clock
+// since 1970, as openauto's input service stamps them and the engine its pings. The steady clock's since the board's
+// start reached the phone as events from decades ago: every tap heard, none taken (the bench, 27 Dec).
 uint64_t now_us() {
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 struct Options {
