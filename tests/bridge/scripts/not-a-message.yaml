@@ -1,0 +1,5 @@
+# Packets that are not one flat JSON object are dropped, and what follows is read.
+- {at: 0,   do: raw, text: "not json"}
+- {at: 0.1, do: raw, text: "{\"event\": \"attached\", \"transport\": {\"nested\": 1}}"}
+- {at: 0.2, do: session_start}
+- {at: 0.5, do: end}

@@ -1,0 +1,10 @@
+# The stub of the bridge the manager's tests talk to (stub_bridge.py), and the scripts it plays: standin/scripts by
+# links, and its own few. It runs on the system's python3 with PyYAML, isolated (-I).
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["stub_bridge.py"])
+
+filegroup(
+    name = "scripts",
+    srcs = glob(["scripts/*.yaml"]),
+)

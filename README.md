@@ -5,8 +5,10 @@ releasing Android Auto and telephony as plugins"; "Android Auto carries GPL-3.0 
 specification is [IVX-PRJ-001](https://github.com/ivx-dev/ivx-docs/blob/main/design/IVX-PRJ/IVX_Smartphone_Projection_v0.1.md);
 the work is ivx subject s-027037fe.
 
-**Licence: GPL-3.0** (`LICENSE`), as the engine it carries. `view/` is our own code under Apache-2.0 within it (GPL-3.0 allows
-Apache-2.0 code in its work): it is the part loaded into the System UI, and it links nothing of the engine's.
+**Licence: GPL-3.0** (`LICENSE`), as the engine it carries. The manager and the view (`apps/`, `proto/`, `config/`, `qml/`,
+`system/`, `tests/`) are our own code under Apache-2.0 within it (GPL-3.0 allows Apache-2.0 code in its work). They link
+nothing of the engine's: the engine and the stand-in are Bazel modules of their own (`.bazelignore`), and the manager meets
+the bridge on a socket, in JSON (`apps/AndroidAutoPlugin/BRIDGE.md`).
 
 **No head unit's key is in this repository, in its packages or in any image** (IVX-PRJ-001 §0). Every open receiver compiles
 in the same head-unit maker's certificate and key; `engine/strip-credential.py` cuts them out of the engine before any patch
@@ -19,8 +21,33 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | `engine/` | OpenAutoCore at `engine/PIN` (50e89c4), the credential cut, our patches in `patches/` | GPL-3.0 |
 | `bridge/` | (next) `ivx-prj-bridge` (IVX-PRJ-001 §3): the transport's frontend side, decode, frames to the view over the frame socket, sound to PipeWire per role | GPL-3.0 |
 | `standin/` | a stand-in engine (`standin/README.md`): our own clips and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
-| `system/` | `ivx-prj-manager`, a Theia node: `system/android_auto/package.art` (plugin 29) is its model; the session's states, leases through the audio service, one guidance, one call, driving | Apache-2.0 |
-| `view/` | (next) the card, SIMPLE and FULL at 455, 910 and 1280, the picture as a texture, touch transformed | Apache-2.0 |
+| `system/` | the model: `system/android_auto/package.art` (plugin 29, `system.android_auto`) and its compositions | Apache-2.0 |
+| `apps/AndroidAutoPlugin/` | `ivx-prj-manager`, the model's Theia node (0xd0495301/29): the session's phases and generations, L8's grants, leases through the audio service, one guidance, one call, driving; the bridge's socket. `lib/` and `main/` are generated, `impl/` is ours | Apache-2.0 |
+| `apps/AndroidAutoView/`, `qml/` | the view IVI Core loads (0xd0495302/29). Its first form only: the state and two keys (end, play/pause). The faces at 455, 910 and 1280 and the picture as a texture come next (WP04) | Apache-2.0 |
+| `tests/` | the manager's tests: its rules alone (`session/`), and its process against a stub of the bridge playing `standin/scripts` (`service/`, `bridge/`), with their controls (`controls.py`) | Apache-2.0 |
+
+## The manager
+
+    scripts/bazel build //...                                   # the manager, the view, android-auto.tar; Bazel 9.1.0
+    scripts/bazel test //tests/...                              # session_test and manager_test
+    scripts/bazel test //tests/service:manager_test --test_env=PRJ_CASE=faces_and_steps
+    python3 -I tests/controls.py                                # by hand: each control breaks one rule, its case must fail
+
+`manager_test` starts, for each case, a stub of the bridge (system python3 with PyYAML) and the manager, and asks the
+manager over TIPC in a network namespace of its own (`block-network`), as the shell, the audio service and Nina would.
+
+| rule | case | IVX-PRJ-001 |
+|---|---|---|
+| the card and the simple face never get the phone's picture; a step of the pane keeps the session and its generation | faces_and_steps | AA-T01, PRJ-T01, PRJ-T02, §6.1 |
+| the phone's audio focus is answered from the audio service's lease; a ducked grant is a grant to the phone; nothing comes after the engine's 500 ms default; a late lease answer is refused | session_start, ducked_is_a_grant_to_the_phone, focus_not_answered, focus_wait_ends_before_the_engine | §6.4, AUD-T30 |
+| every grant is given back at the end, at once, and at the engine's loss | end_during_a_call_hangs_nothing_up, killed_engine, killed_engine_gives_back_the_lease | PRJ-T03, AUD-T28 |
+| the phone's call during a session takes the call role; ending the session hangs nothing up | call_is_the_call_role, end_during_a_call_hangs_nothing_up | §6.6 |
+| one guidance: navigation's focus is native while native navigation guides; the last started wins | one_guidance, native_guidance_takes_over | AA-T03, §6.6 |
+| the engine restarted by Theia ends `failed(engine)`; the next session is the next generation | killed_engine, generations | §3 |
+| no credential: `failed(no_credential)`, a phone not taken until it is gone | no_credential | §5.4 |
+| the car's driving and night, again to a bridge that comes later; never a position | car_readings, nothing_queued_without_a_bridge | §6.7, D2 |
+| nothing of the phone's content in the manager's log | nothing_of_the_phone_in_the_log, log_has_no_label | AA-T05, §6.8 |
+| what needs a session is refused without one; the bridge's messages before its hello, of another version or not JSON are not read | refused_without_a_session, another_version, not_a_message, hello_first, json_reads_flat_objects | |
 
 ## The engine's patches (WP01's list, in order)
 

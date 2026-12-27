@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""The manager's controls: one place of the rules broken at a time, and the case that checks it must fail.
+
+    python3 -I tests/controls.py            # from the repository's top; every control, a build for each
+    python3 -I tests/controls.py NAME       # one
+
+Each control changes one file in place, runs its case, and writes the file back as it was, whatever happened. A
+control whose change does not apply (the text is not there any more), or whose case still passes, is reported, and
+the run ends with 1. Run by hand, not in CI. Apache-2.0.
+"""
+import pathlib
+import subprocess
+import sys
+
+TOP = pathlib.Path(__file__).resolve().parent.parent
+SESSION = "apps/AndroidAutoPlugin/impl/Session.cc"
+
+# name: (file, the text, what it becomes, the test, the case)
+CONTROLS = {
+    "simple_face_gets_frames": (SESSION, '.set("frames", shown == FULL)', '.set("frames", shown != CARD)',
+                                "//tests/service:manager_test", "faces_and_steps"),
+    "a_step_is_a_new_session": (SESSION, "    state_.shown = shown;\n    phase(PRESENTING);",
+                                "    state_.shown = shown;\n    ++state_.generation;\n    phase(PRESENTING);",
+                                "//tests/service:manager_test", "faces_and_steps"),
+    "grants_kept_at_engine_loss": (SESSION, "    else if (linked()) phase(FAILED, ENGINE);     // the engine went with it; its grants are revoked (§3, AUD-T28)\n    else return;\n    clear();",
+                                   "    else if (linked()) phase(FAILED, ENGINE);     // the engine went with it; its grants are revoked (§3, AUD-T28)\n    else return;",
+                                   "//tests/service:manager_test", "killed_engine_gives_back_the_lease"),
+    "engine_failure_never_ends": (SESSION, "        else if (state_.phase == FAILED && state_.problem == ENGINE) phase(IDLE);",
+                                  "        else if (false) phase(IDLE);",
+                                  "//tests/service:manager_test", "killed_engine"),
+    "phone_guides_beside_native": (SESSION, 'request == "NAV_FOCUS_PROJECTED" && !native_;', 'request == "NAV_FOCUS_PROJECTED";',
+                                   "//tests/service:manager_test", "one_guidance"),
+    "call_as_the_assistant": (SESSION, "return state_.calling ? CALL : ASSISTANT;", "return ASSISTANT;",
+                              "//tests/service:manager_test", "call_is_the_call_role"),
+    "end_hangs_up": (SESSION, '    send(json::Object().set("command", "end").set("generation", state_.generation));',
+                     '    send(json::Object().set("command", "end").set("generation", state_.generation));\n'
+                     '    if (state_.calling) send(json::Object().set("command", "hang_up"));',
+                     "//tests/service:manager_test", "end_during_a_call_hangs_nothing_up"),
+    "late_answer_taken": (SESSION, "        return Said::Refused;   // nothing asked nor held",
+                          "        (void)0;   // nothing asked nor held",
+                          "//tests/service:manager_test", "focus_not_answered"),
+    "ducked_ducks_the_phone": (SESSION, 'const char* state = lease == LOST ? "AUDIO_FOCUS_STATE_LOSS"',
+                               'const char* state = lease == LOST ? "AUDIO_FOCUS_STATE_LOSS" : lease == DUCKED ? "AUDIO_FOCUS_STATE_LOSS_TRANSIENT_CAN_DUCK"',
+                               "//tests/service:manager_test", "ducked_is_a_grant_to_the_phone"),
+    "label_in_the_log": (SESSION, '        say("session " + std::to_string(state_.generation)',
+                         '        say(std::string("phone ") + state_.phone);\n        say("session " + std::to_string(state_.generation)',
+                         "//tests/service:manager_test", "nothing_of_the_phone_in_the_log"),
+    "any_version": (SESSION, '        hello_ok_ = e.number("version") == kVersion;', "        hello_ok_ = true;",
+                    "//tests/service:manager_test", "another_version"),
+    "no_credential_takes_a_phone": (SESSION, "        if (state_.phase != IDLE) { say(std::string(\"attached in \")",
+                                    "        if (state_.phase != IDLE && state_.phase != FAILED) { say(std::string(\"attached in \")",
+                                    "//tests/service:manager_test", "no_credential"),
+    "car_not_sent_again": (SESSION, '    send(json::Object().set("command", "car").set("driving", bool(state_.driving)).set("night", night_));\n    say("bridge connected");',
+                           '    say("bridge connected");', "//tests/service:manager_test", "car_readings"),
+    "wait_as_long_as_the_engine": ("apps/AndroidAutoPlugin/impl/Session.hh", "kFocusWait{450}", "kFocusWait{500}",
+                                   "//tests/session:session_test", "focus_wait_ends_before_the_engine"),
+    "nested_json_read": ("apps/AndroidAutoPlugin/impl/Json.cc", "        if (s.compare(at, 4, \"true\") == 0)",
+                         "        if (s[at] == '{' || s[at] == '[') { while (at < s.size() && s[at] != '}' && s[at] != ']') ++at; ++at; return v; }\n        if (s.compare(at, 4, \"true\") == 0)",
+                         "//tests/session:session_test", "json_reads_flat_objects"),
+}
+
+
+def run(name):
+    file, old, new, target, case = CONTROLS[name]
+    path = TOP / file
+    was = path.read_text()
+    if was.count(old) != 1:
+        print(f"{name}: its text is not in {file} once: the control does not apply")
+        return False
+    try:
+        path.write_text(was.replace(old, new))
+        r = subprocess.run([str(TOP / "scripts/bazel"), "test", target, f"--test_env=PRJ_CASE={case}", "--nocache_test_results"],
+                           cwd=TOP, capture_output=True, text=True)
+    finally:
+        path.write_text(was)
+    out = r.stdout + r.stderr
+    built = "Build did NOT complete successfully" not in out and "FAILED TO BUILD" not in out
+    if r.returncode == 0:
+        print(f"{name}: {case} still passes: the control does not hold")
+        return False
+    if not built:
+        print(f"{name}: the broken build does not build: the control proves nothing")
+        print(r.stderr[-2000:])
+        return False
+    print(f"{name}: {case} fails, as it must")
+    return True
+
+
+def main():
+    names = sys.argv[1:] or list(CONTROLS)
+    bad = [n for n in names if n not in CONTROLS]
+    if bad:
+        sys.exit(f"no such control: {', '.join(bad)}")
+    held = [run(n) for n in names]
+    print("controls: all hold" if all(held) else f"controls: {held.count(False)} of {len(held)} do not hold")
+    sys.exit(0 if all(held) else 1)
+
+
+if __name__ == "__main__":
+    main()

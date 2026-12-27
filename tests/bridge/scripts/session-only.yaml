@@ -1,0 +1,4 @@
+# A session and nothing else: the test does the rest.
+- {at: 0, do: video, file: clip-1280x720.h264, seconds: 1}
+- {at: 0, do: session_start}
+- {at: 0.2, do: end}

@@ -1,0 +1,5 @@
+# Two sessions of one phone, one after the other: the generation is one more at the second.
+- {at: 0,   do: session_start}
+- {at: 0.4, do: session_end}
+- {at: 0.8, do: session_start}
+- {at: 1.2, do: end}

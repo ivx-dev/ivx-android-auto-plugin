@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+# The manager's rules and its messages' reader alone, with the test's clock. One case: PRJ_CASE=name.
+cc_test(
+    name = "session_test",
+    size = "small",
+    srcs = ["session_test.cc"],
+    copts = ["-Wall", "-Wextra"],
+    env_inherit = ["PRJ_CASE"],
+    deps = ["//apps/AndroidAutoPlugin/impl:session"],
+)
