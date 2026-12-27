@@ -29,8 +29,14 @@ command names the same Bazel output root, `CACHE`, where the modules were fetche
 "does not build" prints Bazel's first error lines under it.
 
 
-    ivx-prj-bridge [--control PATH] [--frames PATH] [--video 800x480|1280x720|1920x1080] [--decoder ELEMENT]
+    ivx-prj-bridge [--control PATH] [--frames PATH] [--frames-group GROUP] [--view-user USER]
+                   [--video 800x480|1280x720|1920x1080] [--margins WxH] [--decoder ELEMENT]
                    [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
+
+`--frames-group` (ivx-projection) and `--view-user` (ivx-system-ui): whose the frame socket is and whose view it takes
+(FRAMES.md). `--margins` (0x0): what the phone is told the car will not show, in all, even numbers; the frames' `crop`
+says the rest. The test case of the socket's group sees the group change only where the test's user has a second group
+it may give, which Bazel's sandbox leaves none of: its control runs outside the sandbox.
 
 ## What it does
 
@@ -43,8 +49,8 @@ command names the same Bazel output root, `CACHE`, where the modules were fetche
 - **The picture.** The phone's H.264 is decoded by GStreamer: `appsrc ! h264parse ! DECODER ! CONVERT ! appsink`.
   On the host the decoder is `avdec_h264` and CONVERT gives `BGRx`; on the target its hardware decoder, which may give
   dmabuf. The decoder runs through the whole session, so a picture is there as soon as the full face is given.
-- **The sound.** Each role's stream is a `pipewiresink` of its own, with `media.role` (Music, Navigation, Notification,
-  Communication, Assistant), `node.name` `ivx-prj-ROLE`, `ivx.prj.role` and, when the manager gives one, the audio
+- **The sound.** Each role's stream is a `pipewiresink` of its own, with `media.role` as the audio service names its roles
+  (Music, Navigation, System, Call; the phone's assistant and the microphone are Call too, else the policy keeps them muted), `node.name` `ivx-prj-ROLE`, `ivx.prj.role` and, when the manager gives one, the audio
   service's token as `ivx.aud.stream`. It exists only while the role's lease is granted or ducked; lost, it is gone at once
   (PRJ-T03). Ducking is the audio service's (§6.4). The phone's media stream plays on the assistant's role while the
   assistant holds the sound and media does not.

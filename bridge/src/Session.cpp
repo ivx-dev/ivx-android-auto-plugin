@@ -51,7 +51,8 @@ std::string configuration(const Settings& s) {
     const std::string res = "VIDEO_" + std::to_string(s.width) + "x" + std::to_string(s.height);
     return std::string("{\"channels\": [") +
            R"({"id": 3, "media_sink_service": {"available_type": "MEDIA_CODEC_VIDEO_H264_BP", "video_configs": [{"codec_resolution": ")" + res +
-           R"(", "frame_rate": "VIDEO_FPS_30", "width_margin": 0, "height_margin": 0, "density": )" + std::to_string(s.density) +
+           R"(", "frame_rate": "VIDEO_FPS_30", "width_margin": )" + std::to_string(s.width_margin) + R"(, "height_margin": )" +
+           std::to_string(s.height_margin) + R"(, "density": )" + std::to_string(s.density) +
            R"(}], "available_while_in_call": true}}, )" +
            R"({"id": 9, "media_source_service": {"available_type": "MEDIA_CODEC_AUDIO_PCM", "audio_config": {)" + pcm16 + "}}}, " +
            R"({"id": 1, "sensor_source_service": {"sensors": [{"sensor_type": "SENSOR_DRIVING_STATUS_DATA"}, {"sensor_type": "SENSOR_NIGHT_MODE"}]}}, )" +
@@ -440,11 +441,15 @@ std::optional<Touch> Session::view_touch(std::string_view packet) {
         ++touches_dropped_;
         return std::nullopt;
     }
-    // From the view's size to the engine's 0..1, which it scales to the negotiated touch area
-    const auto norm = [](double v, uint32_t size) { return static_cast<float>(std::clamp(v / static_cast<double>(size), 0.0, 1.0)); };
+    // From the view's size, which spans the picture it shows (the video less its margins, FRAMES.md crop), to the engine's
+    // 0..1 of the whole video, which it scales to the negotiated touch area
+    const auto norm = [](double v, uint32_t view, uint32_t size, uint32_t margin) {
+        const double inside = std::clamp(v / static_cast<double>(view), 0.0, 1.0) * (size - margin) + margin / 2.0;
+        return static_cast<float>(inside / static_cast<double>(size));
+    };
     Touch out;
-    out.x = norm(x->number, view_w_);
-    out.y = norm(y->number, view_h_);
+    out.x = norm(x->number, view_w_, settings_.width, settings_.width_margin);
+    out.y = norm(y->number, view_h_, settings_.height, settings_.height_margin);
     out.pointer = static_cast<uint32_t>(t->whole_number("pointer").value_or(0));
     out.action = a->second;
     return out;

@@ -41,7 +41,11 @@ struct Touch {
 struct Settings {
     uint32_t width = 800, height = 480;   // the video size asked of the engine, and its touch area
     uint32_t density = 140;
+    // What the head unit declares it will not show, in all, half on each side (IVX-PRJ-001 §6.2): the phone lays out
+    // inside the rest, and the view is told to show only that (FRAMES.md, crop)
+    uint32_t width_margin = 0, height_margin = 0;
     static bool size_known(uint32_t w, uint32_t h);   // one of the phone's codec resolutions the bridge offers
+    bool margins_fit() const { return width_margin % 2 == 0 && height_margin % 2 == 0 && width_margin < width && height_margin < height; }
 };
 
 // The configuration the engine asks its frontend for (ServiceConfig JSON): the channels IVX offers the phone. No

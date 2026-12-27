@@ -10,8 +10,10 @@ speaks ../apps/AndroidAutoPlugin/BRIDGE.md, the view's stub FRAMES.md. BRIDGE_CA
 (tests/controls.py). Every name, song and road here is made up.
 """
 import argparse
+import grp
 import json
 import os
+import pwd
 import shutil
 import socket
 import subprocess
@@ -113,6 +115,24 @@ class Manager:
         return [e for _, e in self.events if e.get("event") == name]
 
 
+def usable_group():
+    """A group of the test's user, not its first, that a file can be given to (a sandbox may leave none): the frame socket
+    is given to it, as to the System UI's on the car. Else its first."""
+    with tempfile.NamedTemporaryFile() as f:
+        for g in os.getgroups():
+            if g == os.getgid():
+                continue
+            try:
+                os.chown(f.name, -1, g)
+                return g
+            except OSError:
+                pass
+    return os.getgid()
+
+
+GROUP = usable_group()
+
+
 class View:
     """The view's side of the frame socket (FRAMES.md)."""
 
@@ -157,7 +177,7 @@ class View:
 
 
 class World:
-    def __init__(self, args, script, pipewire=False, video="800x480", standin_env=None, microphone=None):
+    def __init__(self, args, script, pipewire=False, video="800x480", standin_env=None, microphone=None, view_user=None, margins=None):
         self.args = args
         self.dir = tempfile.mkdtemp(prefix="ivx-prj-", dir="/tmp")   # a unix socket's path must stay short
         self.name = "ivx_prj_bridge_test_%d_%d" % (os.getpid(), int(time.monotonic() * 1000) % 100000)
@@ -183,8 +203,12 @@ class World:
         sink = ["--audio-sink", "pipewiresink", "--audio-source", "pipewiresrc"] if pipewire else \
                ["--audio-sink", "fakesink", "--audio-source", microphone or "audiotestsrc is-live=true wave=silence"]
         self.bridge_log = os.path.join(self.dir, "bridge.log")
+        # The frame socket's group: one of the test's user other than its own, so that giving it is seen; its view's user
+        self.group = grp.getgrgid(GROUP).gr_name
+        extra = ["--margins", margins] if margins else []
         self.bridge = subprocess.Popen([args.bridge, "--control", self.control, "--frames", self.framesock, "--video", video,
-                                        "--heartbeat-loss", "1500"] + sink,
+                                        "--frames-group", self.group, "--view-user", view_user or pwd.getpwuid(os.getuid()).pw_name,
+                                        "--heartbeat-loss", "1500"] + extra + sink,
                                        env=self.env, stdout=subprocess.DEVNULL, stderr=open(self.bridge_log, "w"))
         senv = dict(self.env)
         senv.update(standin_env or {})
@@ -258,6 +282,8 @@ def frames_decoded_at_their_size(args):
         m.send(command="present", generation=1, shown="full", frames=True, width=800, height=480)
         v.pump(4.0)
         check(len(v.frames) >= 30, "only %d frames in four seconds" % len(v.frames))
+        check(all(h["crop_x"] == 0 and h["crop_y"] == 0 and h["crop_width"] == h["width"] and h["crop_height"] == h["height"]
+                  for _, h, _ in v.frames), "a crop without margins")
         for _, h, size in v.frames:
             check(h["width"] == 800 and h["height"] == 480, "a frame of %dx%d" % (h["width"], h["height"]))
             check(h["generation"] == 1, "a frame of generation %r" % h["generation"])
@@ -377,6 +403,14 @@ def a_role_stream_by_its_lease(args):
         check(w.wait_nodes(["guidance", "media"]) == ["guidance", "media"], "ducked guidance has no stream")
         m.send(command="lease", generation=1, role="media", lease="lost")
         check(w.wait_nodes(["guidance"]) == ["guidance"], "media's stream after its lease was lost: %r" % w.nodes())
+        # Each stream by the audio service's role, or the policy keeps it muted: the assistant is a Call too
+        for role in ("system", "call", "assistant"):
+            m.send(command="lease", generation=1, role=role, lease="granted")
+        want = ["assistant", "call", "guidance", "microphone", "system"]
+        check(w.wait_nodes(want) == want, "streams %r" % w.nodes())
+        # the microphone's capture opens with the call and the assistant: a Call as well
+        check(sorted(w.nodes()) == [("assistant", "Call"), ("call", "Call"), ("guidance", "Navigation"), ("microphone", "Call"), ("system", "System")],
+              "the streams' media.role: %r" % w.nodes())
     finally:
         w.close()
 
@@ -539,6 +573,71 @@ def media_key_reaches_the_engine(args):
         m.pump(1.0)
         got = [e.get("key") for e in w.standin_events() if e.get("event") == "key_received"]
         check(got == ["play", "pause"], "keys at the engine %r" % got)
+    finally:
+        w.close()
+
+
+@case
+def the_frame_socket_for_the_system_ui_alone(args):
+    """The frame socket is the given group's, 0660; a view of another user than the given one is closed at once, logged as
+    refused and with nothing more, and the view that was there keeps its frames."""
+    d = tempfile.mkdtemp(prefix="ivx-prj-", dir="/tmp")
+    try:   # a group that is not there: the bridge does not start
+        r = subprocess.run([args.bridge, "--control", os.path.join(d, "c"), "--frames", os.path.join(d, "f"), "--frames-group",
+                            "ivx-no-such-group", "--audio-sink", "fakesink", "--audio-source", "fakesrc"], capture_output=True, text=True, timeout=10)
+        check(r.returncode == 2 and "no group ivx-no-such-group" in r.stderr, "it started without its group: %d %r" % (r.returncode, r.stderr[-200:]))
+    finally:
+        shutil.rmtree(d)
+    w = World(args, "frames.yaml")
+    try:
+        Manager(w.control)   # the bridge is up: both sockets are there
+        st = os.stat(w.framesock)
+        check(st.st_gid == GROUP and (st.st_mode & 0o777) == 0o660, "the frame socket is %d, %o" % (st.st_gid, st.st_mode & 0o777))
+        if GROUP == os.getgid():   # Bazel's sandbox leaves the user one group: its control runs outside it (controls.py)
+            print("    note: no second group here; the socket's group was not seen to change", flush=True)
+    finally:
+        w.close()
+    w = World(args, "frames.yaml", view_user="nobody")
+    try:
+        m = Manager(w.control)
+        v = View(w.framesock)
+        session(m)
+        m.send(command="present", generation=1, shown="full", frames=True, width=800, height=480)
+        v.s.settimeout(2.0)
+        try:
+            closed = v.s.recv(65536) == b""
+        except (socket.timeout, OSError):
+            closed = False
+        check(closed, "a view of another user was kept")
+        time.sleep(0.5)
+        log = w.bridge_text()
+        check(log.count("a view refused") == 1 and "view connected" not in log, "the bridge's log: %r" % log[-400:])
+        check(str(os.getuid()) not in log.split("a view refused")[1].splitlines()[0], "the refusal says more than that")
+    finally:
+        w.close()
+
+
+@case
+def frames_cropped_to_the_margins_and_touch_inside(args):
+    """1280x720 with margins 0x320 (IVX-PRJ-001 §6.2): every frame says to show 1280x400 from row 160; a touch across the
+    view's 1280x400 reaches the engine in the whole video's 0..1."""
+    w = World(args, "frames-1280.yaml", video="1280x720", margins="0x320")
+    try:
+        m = Manager(w.control)
+        v = View(w.framesock)
+        session(m)
+        m.send(command="present", generation=1, shown="full", frames=True, width=1280, height=400)
+        v.pump(3.0)
+        check(len(v.frames) >= 10, "only %d frames" % len(v.frames))
+        crops = {(h["crop_x"], h["crop_y"], h["crop_width"], h["crop_height"]) for _, h, _ in v.frames}
+        check(crops == {(0, 160, 1280, 400)}, "crops %r" % crops)
+        v.touch(generation=1, x=640, y=200, pointer=0, action="down")
+        v.touch(generation=1, x=0, y=0, pointer=0, action="up")
+        v.pump(1.0)
+        got = [e for e in w.standin_events() if e.get("event") == "touch_received"]
+        check(len(got) == 2, "%d touches reached the engine" % len(got))
+        check(abs(got[0]["x"] - 0.5) < 1e-3 and abs(got[0]["y"] - 0.5) < 1e-3, "the middle at %r" % got[0])
+        check(abs(got[1]["x"]) < 1e-3 and abs(got[1]["y"] - 160 / 720) < 1e-3, "the top left at %r" % got[1])
     finally:
         w.close()
 

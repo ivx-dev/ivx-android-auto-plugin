@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <grp.h>
 
 #include <cerrno>
 #include <cstring>
@@ -42,6 +43,11 @@ bool Server::listen(std::string& error) {
 bool Server::accept() {
     const int fd = ::accept4(listen_, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (fd < 0) return false;
+    if (!admitted(fd)) {   // closed at once: the peer that was there stays
+        ::close(fd);
+        ++refused_;
+        return false;
+    }
     std::lock_guard lk(send_mu_);
     const int old = peer_.exchange(fd);
     if (old >= 0) ::close(old);
@@ -72,6 +78,23 @@ void Server::drop() {
     if (old >= 0) ::close(old);
 }
 
+bool Frames::give(const std::string& name, std::string& error) {
+    std::vector<char> buf(16384);
+    struct group g{}, *found = nullptr;
+    if (::getgrnam_r(name.c_str(), &g, buf.data(), buf.size(), &found) != 0 || !found) { error = "no group " + name; return false; }
+    if (::chown(path_.c_str(), static_cast<uid_t>(-1), found->gr_gid) != 0 || ::chmod(path_.c_str(), 0660) != 0) {
+        error = "the frame socket cannot be given to " + name + ": " + std::strerror(errno);
+        return false;
+    }
+    return true;
+}
+
+bool Frames::admitted(int fd) {
+    ucred c{};
+    socklen_t n = sizeof c;
+    return ::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &c, &n) == 0 && n == sizeof c && c.uid == user_;
+}
+
 void Frames::offer(const Frame& f, uint32_t generation, bool show) {
     if (!show || generation == 0 || peer_ < 0) { ++dropped_; return; }
     int fd = f.dmabuf;
@@ -89,6 +112,8 @@ void Frames::offer(const Frame& f, uint32_t generation, bool show) {
         }
         ::fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL);
     }
+    // What the view shows of it (FRAMES.md): the video less its margins, when they fit the picture
+    const bool cut = crop_w_ && crop_x_ + crop_w_ <= f.width && crop_y_ + crop_h_ <= f.height;
     const std::string header = json::Writer()
                                    .set("frame", static_cast<int64_t>(++sequence_))
                                    .set("generation", generation)
@@ -99,6 +124,10 @@ void Frames::offer(const Frame& f, uint32_t generation, bool show) {
                                    .set("memory", own ? "memfd" : "dmabuf")
                                    .set("offset", static_cast<int64_t>(f.offset))
                                    .set("size", static_cast<int64_t>(f.size))
+                                   .set("crop_x", cut ? crop_x_ : 0)
+                                   .set("crop_y", cut ? crop_y_ : 0)
+                                   .set("crop_width", cut ? crop_w_ : f.width)
+                                   .set("crop_height", cut ? crop_h_ : f.height)
                                    .dump();
     iovec io{const_cast<char*>(header.data()), header.size()};
     alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};

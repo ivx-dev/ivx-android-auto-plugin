@@ -402,3 +402,21 @@ TEST_F(Fixture, the_configuration_offers_the_status_and_two_keys) {
     EXPECT_EQ(keys->items[0].number, 126);
     EXPECT_EQ(keys->items[1].number, 127);
 }
+
+TEST(Margins, declared_to_the_phone_when_they_fit) {
+    Settings s;
+    s.width = 1280, s.height = 720, s.height_margin = 320;
+    ASSERT_TRUE(s.margins_fit());
+    const auto c = object(configuration(s));
+    const json::Value* video = nullptr;
+    for (const auto& ch : c.get("channels")->items)
+        if (ch.whole_number("id").value_or(-1) == 3) video = &ch.get("media_sink_service")->get("video_configs")->items.at(0);
+    ASSERT_NE(video, nullptr);
+    EXPECT_EQ(video->whole_number("height_margin"), 320);
+    EXPECT_EQ(video->whole_number("width_margin"), 0);
+    s.height_margin = 321;   // half on each side
+    EXPECT_FALSE(s.margins_fit());
+    s.height_margin = 720;   // nothing left
+    EXPECT_FALSE(s.margins_fit());
+}
+

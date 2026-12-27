@@ -22,15 +22,33 @@ BAZEL_FLAGS = shlex.split(os.environ.get("BAZEL_FLAGS", ""))
 S, H, M, K = "src/Session.cpp", "src/Session.hpp", "src/main.cpp", "src/Sockets.cpp"
 UNIT, E2E = "//:session_test", "//:bridge_test"
 
-# name: (file, the text, what it becomes, the test, the case)
+# name: (file, the text, what it becomes, the test, the case[, options of its own])
 CONTROLS = {
+    "frames_group_not_given": (K, "::chown(path_.c_str(), static_cast<uid_t>(-1), found->gr_gid) != 0 || ", "",
+                               E2E, "the_frame_socket_for_the_system_ui_alone", ["--spawn_strategy=local"]),   # the user's groups
+    "frames_group_not_asked": (M, "    if (!frames.give(o.frames_group, error)) { say(error); return 2; }\n", "",
+                               E2E, "the_frame_socket_for_the_system_ui_alone"),
+    "a_view_of_any_user": (K, "&& c.uid == user_;", ";", E2E, "the_frame_socket_for_the_system_ui_alone"),
+    "a_refused_view_takes_the_place": (K, "        ::close(fd);\n        ++refused_;\n        return false;", "        ++refused_;",
+                                       E2E, "the_frame_socket_for_the_system_ui_alone"),
+    "assistant_by_its_own_role": ("src/Media.cpp", 'case Role::Assistant: return "Call";', 'case Role::Assistant: return "Assistant";',
+                                  E2E, "a_role_stream_by_its_lease"),
+    "system_sounds_as_notifications": ("src/Media.cpp", 'case Role::System: return "System";', 'case Role::System: return "Notification";',
+                                       E2E, "a_role_stream_by_its_lease"),
+    "microphone_as_communication": ("src/Media.cpp", 'properties(in, "microphone", "Call", {});', 'properties(in, "microphone", "Communication", {});',
+                                    E2E, "a_role_stream_by_its_lease"),
+    "crop_not_in_the_header": (K, "const bool cut = crop_w_ &&", "const bool cut = false &&", E2E, "frames_cropped_to_the_margins_and_touch_inside"),
+    "touch_beside_the_crop": (S, "* (size - margin) + margin / 2.0;", "* size;", E2E, "frames_cropped_to_the_margins_and_touch_inside"),
+    "margins_not_declared": (S, 'R"(, "height_margin": )" +\n           std::to_string(s.height_margin)', 'R"(, "height_margin": )" +\n           std::to_string(0)',
+                             UNIT, "Margins.declared_to_the_phone_when_they_fit"),
+    "odd_margins_taken": (H, "width_margin % 2 == 0 && height_margin % 2 == 0 && ", "", UNIT, "Margins.declared_to_the_phone_when_they_fit"),
     "simple_face_gets_frames": (S, 'c->boolean("frames").value_or(false) && c->str("shown") == "full"', 'c->boolean("frames").value_or(false)',
                                 UNIT, "Fixture.frames_for_the_full_face_alone"),
     "frames_kept_after_withdraw": (S, '        if (frames_) log("frames off");\n        frames_ = false;', '        if (frames_) log("frames off");',
                                    E2E, "no_frames_without_the_full_face"),
     "old_generation_adopted": (S, "if (generation_ == 0 && static_cast<uint32_t>(*g) > last_generation_)", "if (generation_ == 0)",
                                E2E, "an_old_generation_is_never_sent"),
-    "touch_not_scaled": (S, "std::clamp(v / static_cast<double>(size), 0.0, 1.0)", "std::clamp(v, 0.0, 1.0)",
+    "touch_not_scaled": (S, "std::clamp(v / static_cast<double>(view), 0.0, 1.0)", "std::clamp(v, 0.0, 1.0)",
                          E2E, "touch_scaled_and_another_generation_dropped"),
     "touch_of_any_generation": (S, "!g || static_cast<uint32_t>(*g) != generation_ ||", "!g ||",
                                 E2E, "touch_scaled_and_another_generation_dropped"),
@@ -66,7 +84,7 @@ CONTROLS = {
 
 
 def run(name):
-    file, old, new, target, case = CONTROLS[name]
+    file, old, new, target, case, *own = CONTROLS[name]
     path = TOP / file
     was = path.read_text()
     if was.count(old) != 1:
@@ -75,7 +93,7 @@ def run(name):
     select = [f"--test_filter={case}"] if target == UNIT else [f"--test_env=BRIDGE_CASE={case}"]
     try:
         path.write_text(was.replace(old, new))
-        r = subprocess.run(BAZEL + ["test"] + BAZEL_FLAGS + [target, "--nocache_test_results"] + select,
+        r = subprocess.run(BAZEL + ["test"] + BAZEL_FLAGS + (own[0] if own else []) + [target, "--nocache_test_results"] + select,
                            cwd=TOP, capture_output=True, text=True)
     finally:
         path.write_text(was)

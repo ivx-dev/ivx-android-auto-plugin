@@ -4,14 +4,15 @@
 // the manager (../apps/AndroidAutoPlugin/BRIDGE.md); the frame socket to the view (FRAMES.md); each role's sound to
 // PipeWire.
 //
-//   ivx-prj-bridge [--control PATH] [--frames PATH] [--video WxH] [--decoder ELEMENT] [--convert DESCRIPTION]
-//                  [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
+//   ivx-prj-bridge [--control PATH] [--frames PATH] [--frames-group GROUP] [--view-user USER] [--video WxH] [--margins WxH]
+//                  [--decoder ELEMENT] [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]
 //
 // The transport's shared memory is IVX_AA_TRANSPORT_NAME's (transport patch 0002), as the engine's. When the engine's
 // heartbeat stops (engine patch 0010) the bridge tells the manager and ends with 3: Theia starts the two again.
 
 #include <poll.h>
 #include <sys/eventfd.h>
+#include <pwd.h>
 #include <unistd.h>
 
 #include <array>
@@ -25,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <gst/gst.h>
 #include <open_auto_transport/transport.hpp>
@@ -51,6 +53,8 @@ uint64_t now_us() {
 struct Options {
     std::string control = "/run/ivx-plugins/android-auto/bridge.sock";
     std::string frames = "/run/ivx-plugins/android-auto/frames.sock";
+    std::string frames_group = "ivx-projection";   // the frame socket's group: the System UI's, not the whole plugin's
+    std::string view_user = "ivx-system-ui";       // the one user whose view is taken on it
     Settings settings;
     std::string decoder = "avdec_h264";
     std::string convert = "videoconvert ! video/x-raw,format=BGRx";
@@ -66,6 +70,11 @@ bool options(int argc, char** argv, Options& o) {
         const std::string v = argv[++i];
         if (a == "--control") o.control = v;
         else if (a == "--frames") o.frames = v;
+        else if (a == "--frames-group") o.frames_group = v;
+        else if (a == "--view-user") o.view_user = v;
+        else if (a == "--margins") {
+            if (std::sscanf(v.c_str(), "%ux%u", &o.settings.width_margin, &o.settings.height_margin) != 2) return false;
+        }
         else if (a == "--decoder") o.decoder = v;
         else if (a == "--convert") o.convert = v;
         else if (a == "--audio-sink") o.audio_sink = v;
@@ -80,7 +89,7 @@ bool options(int argc, char** argv, Options& o) {
             return false;
         }
     }
-    return true;
+    return o.settings.margins_fit();
 }
 
 // What the transport's thread hands the main loop: the engine's words, never its data
@@ -109,7 +118,8 @@ struct Inbox {
 int main(int argc, char** argv) {
     Options o;
     if (!options(argc, argv, o)) {
-        std::cerr << "usage: ivx-prj-bridge [--control PATH] [--frames PATH] [--video 800x480|1280x720|1920x1080] [--decoder ELEMENT]\n"
+        std::cerr << "usage: ivx-prj-bridge [--control PATH] [--frames PATH] [--frames-group GROUP] [--view-user USER]\n"
+                     "                      [--video 800x480|1280x720|1920x1080] [--margins WxH] [--decoder ELEMENT]\n"
                      "                      [--convert DESCRIPTION] [--audio-sink ELEMENT] [--audio-source ELEMENT] [--heartbeat-loss MS]\n";
         return 64;
     }
@@ -122,6 +132,15 @@ int main(int argc, char** argv) {
     Frames frames(o.frames);
     std::string error;
     if (!control.listen(error) || !frames.listen(error)) { say("cannot listen: " + error); return 2; }
+    if (!frames.give(o.frames_group, error)) { say(error); return 2; }
+    {
+        std::vector<char> buf(16384);
+        passwd pw{}, *found = nullptr;
+        if (::getpwnam_r(o.view_user.c_str(), &pw, buf.data(), buf.size(), &found) != 0 || !found) { say("no user " + o.view_user); return 2; }
+        frames.only(found->pw_uid);
+    }
+    const Settings& v = o.settings;
+    if (v.width_margin || v.height_margin) frames.crop(v.width_margin / 2, v.height_margin / 2, v.width - v.width_margin, v.height - v.height_margin);
 
     // What the data plane reads, set by the main loop after each change of the session
     std::atomic<uint32_t> generation{0};
@@ -183,7 +202,8 @@ int main(int argc, char** argv) {
         audio.apply(open, microphone, session.tokens());
     };
 
-    say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", decoder " + o.decoder);
+    say("listening; video " + std::to_string(o.settings.width) + "x" + std::to_string(o.settings.height) + ", margins " +
+        std::to_string(o.settings.width_margin) + "x" + std::to_string(o.settings.height_margin) + ", decoder " + o.decoder);
     std::optional<Clock::time_point> heartbeat;
     int code = 0;
     while (running) {
@@ -198,7 +218,11 @@ int main(int argc, char** argv) {
                 session.manager_gone();
             }
         }
-        if (p[2].revents & POLLIN && frames.accept()) say("view connected");
+        if (p[2].revents & POLLIN) {
+            const uint64_t was = frames.refused();
+            if (frames.accept()) say("view connected");
+            else if (frames.refused() != was) say("a view refused");   // nothing more of it
+        }
         if (p[3].fd >= 0 && p[3].revents) {
             if (const auto m = frames.receive()) {
                 if (!m->empty())

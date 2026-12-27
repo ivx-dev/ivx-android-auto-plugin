@@ -124,13 +124,14 @@ AudioFormat format_of(Role r) {
 
 namespace {
 
+// The audio service's roles (ivx-audiod): the phone's assistant is a Call, two-way with the echo canceller, as its call is
 const char* media_role(Role r) {
     switch (r) {
         case Role::Media: return "Music";
         case Role::Guidance: return "Navigation";
-        case Role::System: return "Notification";
-        case Role::Call: return "Communication";
-        case Role::Assistant: return "Assistant";
+        case Role::System: return "System";
+        case Role::Call: return "Call";
+        case Role::Assistant: return "Call";
     }
     return "Music";
 }
@@ -213,7 +214,7 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         if (!pipeline) return;
         GstElement* sink = child(pipeline, "sink");
         GstElement* in = child(pipeline, "in");
-        properties(in, "microphone", "Communication", {});
+        properties(in, "microphone", "Call", {});   // the call's and the assistant's, as their sound
         if (in) gst_object_unref(in);
         if (!c->stop) gst_element_set_state(pipeline, GST_STATE_PLAYING);   // may wait for the graph's link
         while (!c->stop) {
