@@ -95,6 +95,8 @@ std::optional<std::string> checkStep(const Step& step) {
         {"wait_config", {}},                          // ask the frontend for its configuration, as the engine does
         {"session_start", {}},                        // the stand-in phone is connected (device_list)
         {"session_end", {}},                          // it is gone (device_list)
+        {"listed", {}},                               // it is plugged in, not connected (device_list): the frontend connects it
+        {"drop", {}},                                 // its session ends by itself, it stays listed (device_list)
         {"video", {"file"}},                          // the clip's frames, with its codec configuration first; `seconds`
         {"audio", {"stream"}},                        // a tone: stream media|guidance|system|telephony; `hz`, `seconds`
         {"focus", {"kind", "request"}},               // a focusRequest: kind audio|nav, request AUDIO_FOCUS_*|NAV_FOCUS_*

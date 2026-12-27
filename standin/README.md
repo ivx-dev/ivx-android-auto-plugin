@@ -27,8 +27,13 @@ It prints one JSON line for each thing it sends or receives: `focus_request`, `f
 - **The credential.** As engine patch 0009, a CONTROL `credential` message at start and on `get_credential`: `missing`
   when IVX_AA_CERT_FILE or IVX_AA_KEY_FILE is given and names no readable file, else `present`. The stand-in needs no
   credential, so with neither given it says `present`; the engine says `missing` then.
-- **The device list.** `session_start` and `session_end` send CONTROL `device_list` with the stand-in phone or with
-  none. `get_devices` is answered.
+- **The device list.** The stand-in phone is absent, listed (`available`) or `connected`, as in the engine's list.
+  `session_start` connects it (with `early: true` before the frontend has asked for the list, as a phone connected
+  before a bridge started again; else after the frontend's first `get_devices`, at most 1 s), `listed` lists it not
+  connected, `drop` ends its session by itself with the phone still listed, `session_end` takes it away. `get_devices`
+  is answered. As the engine does, `connect_device` connects a listed phone (a new session: its video starts again
+  with the codec configuration), and `disconnect_device` takes it off the list and lists it again, not connected, 1 s
+  later (the engine's USB reset).
 
 ## Scripts
 
@@ -36,7 +41,7 @@ One step per line, as a YAML flow mapping:
 
     - {at: 0.5, do: focus, kind: audio, request: AUDIO_FOCUS_GAIN}
 
-The steps are wait_config, session_start, session_end, video, audio, focus, status, crash and end. The reader refuses
+The steps are wait_config, session_start, listed, drop, session_end, video, audio, focus, status, crash and end. The reader refuses
 any step, focus request or status message the engine could not send, and names the line it is on.
 
 | script | what it plays |

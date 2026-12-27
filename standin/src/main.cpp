@@ -88,10 +88,24 @@ struct Player {
     bool configured = false;
     std::map<uint64_t, std::string> replies;  // focus id -> the frontend's reply
     uint64_t nextFocusId = 1;
-    std::atomic<bool> connected{false};
+    bool asked = false;                       // the frontend asked for the device list
+    // The stand-in phone in the engine's device list: absent, listed (available) or connected. Each connection is a new
+    // session of the phone's, which starts its video anew with its codec configuration.
+    enum { Absent = 0, Listed = 1, Connected = 2 };
+    std::atomic<int> phone{Absent};
+    std::atomic<uint32_t> sessions{0};
+    std::atomic<bool> over{false};            // session_end: the phone is gone for good, its streams end
     std::atomic<bool> beating{false};
     std::vector<std::thread> streams;
     std::thread heart;
+    std::thread resetter;                     // the phone coming back after disconnect_device, as after the engine's USB reset
+    static constexpr auto kReset = std::chrono::milliseconds(1000);
+
+    bool connected() const { return phone == Connected; }
+    void connect() {
+        ++sessions;
+        phone = Connected;
+    }
 
     // As engine patch 0009: both files readable, or the credential is missing
     static std::string credentialState() {
@@ -126,8 +140,31 @@ struct Player {
             const auto s = text(d, n);
             const auto action = field(s, "action");
             say("control_received", "\"action\":" + quote(action));
-            if (action == "get_devices" || action == "scan_devices") deviceList();
+            if (action == "get_devices" || action == "scan_devices") {
+                deviceList();
+                { std::lock_guard lk(mu); asked = true; }
+                cv.notify_all();
+            }
             if (action == "get_credential") credential();
+            // As the engine (src/main.cpp, DeviceManager): connect_device ends a session there is and makes a new one;
+            // disconnect_device takes the phone off the list and resets it, and it comes back listed, not connected
+            if (action == "connect_device" && field(s, "id") == "standin" && phone != Absent) {
+                connect();
+                say("phone_connected", "\"session\":" + std::to_string(sessions.load()));
+                deviceList();
+            }
+            if (action == "disconnect_device" && field(s, "id") == "standin" && phone != Absent) {
+                phone = Absent;
+                deviceList();
+                if (resetter.joinable()) resetter.join();
+                resetter = std::thread([this] {
+                    std::this_thread::sleep_for(kReset);
+                    if (over || phone != Absent) return;
+                    phone = Listed;
+                    say("phone_back");
+                    deviceList();
+                });
+            }
         });
         transport.addTypeHandler(MsgType::TOUCH, [](uint64_t, const void* d, size_t n) {
             // what the engine reads (InputSourceHandler::onTouchEvent): x, y in 0..1, the pointer, the action
@@ -156,11 +193,12 @@ struct Player {
     void send(MsgType type, uint64_t ts, const std::string& s) { transport.send(type, ts, s.data(), s.size()); }
 
     void deviceList() {
-        const std::string devices = connected
-            ? R"([{"id":"standin","displayName":"Stand-in phone","transport":"wireless","status":"connected"}])"
-            : "[]";
+        const int p = phone;
+        const std::string devices = p == Absent ? "[]"
+            : std::string(R"([{"id":"standin","displayName":"Stand-in phone","transport":"wireless","status":")") +
+              (p == Connected ? "connected" : "available") + "\"}]";
         send(MsgType::CONTROL, 0, "{\"action\":\"device_list\",\"devices\":" + devices + "}");
-        say("device_list", "\"connected\":" + std::string(connected ? "true" : "false"));
+        say("device_list", "\"connected\":" + std::string(p == Connected ? "true" : "false") + ",\"listed\":" + (p != Absent ? "true" : "false"));
     }
 
     bool waitConfig(double seconds) {
@@ -194,14 +232,21 @@ struct Player {
         const double fps = step.number("fps", 30);
         const double seconds = step.number("seconds", static_cast<double>(clip.frames.size()) / fps);
         streams.emplace_back([this, clip, fps, seconds, file = step.arg("file")] {
-            transport.send(MsgType::VIDEO, 0, clip.config.data(), clip.config.size());
-            say("video_start", "\"file\":" + quote(file) + ",\"frames\":" + std::to_string(clip.frames.size()));
+            // Frames while the phone is connected; each new connection (a session of its own) starts with the codec
+            // configuration again, as a phone's video does. The clip's time runs on while it is not connected.
             const auto start = Clock::now();
             size_t sent = 0;
-            for (size_t i = 0; connected && !clip.frames.empty(); ++i) {
+            uint32_t started = 0;
+            for (size_t i = 0; !over && !clip.frames.empty(); ++i) {
                 const auto due = start + std::chrono::microseconds(static_cast<int64_t>(1e6 * static_cast<double>(i) / fps));
                 if (std::chrono::duration<double>(due - start).count() >= seconds) break;
                 std::this_thread::sleep_until(due);
+                if (!connected()) continue;
+                if (started != sessions) {
+                    started = sessions;
+                    transport.send(MsgType::VIDEO, 0, clip.config.data(), clip.config.size());
+                    say("video_start", "\"file\":" + quote(file) + ",\"frames\":" + std::to_string(clip.frames.size()) + ",\"session\":" + std::to_string(started));
+                }
                 const auto& f = clip.frames[i % clip.frames.size()];
                 transport.send(MsgType::VIDEO, nowUs(), f.data(), f.size());
                 ++sent;
@@ -223,7 +268,7 @@ struct Player {
             say("audio_start", "\"stream\":" + quote(stream) + ",\"rate\":" + std::to_string(fmt.rate) + ",\"channels\":" + std::to_string(fmt.channels));
             const auto start = Clock::now();
             size_t chunks = 0;
-            for (size_t at = 0; at < pcm.size() && connected; at += chunk, ++chunks) {
+            for (size_t at = 0; at < pcm.size() && connected(); at += chunk, ++chunks) {
                 std::this_thread::sleep_until(start + std::chrono::milliseconds(20 * chunks));
                 const size_t n = std::min(chunk, pcm.size() - at);
                 transport.send(type, nowUs(), pcm.data() + at, n * sizeof(int16_t));
@@ -267,11 +312,27 @@ struct Player {
                     return 3;
                 }
             } else if (step.what == "session_start") {
-                connected = true;
+                // The frontend's first device list is the one it asked for (get_devices): a phone connected in it is one
+                // from before the frontend (early: true says so, a bridge started again mid-session)
+                if (step.arg("early") != "true") {
+                    std::unique_lock lk(mu);
+                    cv.wait_for(lk, std::chrono::seconds(1), [this] { return asked; });
+                }
+                over = false;
+                connect();
                 deviceList();
             } else if (step.what == "session_end") {
-                connected = false;
+                over = true;
+                phone = Absent;
                 joinStreams();
+                deviceList();
+            } else if (step.what == "listed") {   // the phone plugged in, not connected: the frontend connects it
+                over = false;
+                phone = Listed;
+                deviceList();
+            } else if (step.what == "drop") {     // the session ends by itself, the phone stays listed (a USB error, the pings)
+                phone = Listed;
+                say("dropped");
                 deviceList();
             } else if (step.what == "video") {
                 video(step);
@@ -289,7 +350,9 @@ struct Player {
                 break;
             }
         }
+        over = true;
         joinStreams();
+        if (resetter.joinable()) resetter.join();
         beating = false;
         if (heart.joinable()) heart.join();
         transport.stop();

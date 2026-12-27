@@ -34,3 +34,13 @@ TEST(Script, RefusesNotAMapping) { EXPECT_NE(parseScript("do: end\n").fault, "")
 TEST(Script, RefusesAnOpenQuote) { EXPECT_NE(parseScript("- {do: status, channel: media, message: \"x}\n").fault, ""); }
 TEST(Script, RefusesAStatusTheEngineNeverSends) { EXPECT_NE(parseScript("- {do: status, channel: navigation, message: NavigationNextTurnEvent}\n").fault, ""); }
 TEST(Script, RefusesAFocusRequestThePhoneCannotMake) { EXPECT_NE(parseScript("- {do: focus, kind: nav, request: AUDIO_FOCUS_GAIN}\n").fault, ""); }
+
+// The phone listed and not connected, and a session ending by itself with the phone still listed (the bridge's AA-S04)
+TEST(Script, TheListedPhoneAndTheDrop) {
+    const auto p = parseScript("- {at: 0, do: listed}\n- {at: 1, do: drop}\n- {at: 0.5, do: session_start, early: true}\n");
+    ASSERT_EQ(p.fault, "");
+    ASSERT_EQ(p.steps.size(), 3u);
+    EXPECT_EQ(p.steps[1].what, "session_start");
+    EXPECT_EQ(p.steps[1].arg("early"), "true");
+    EXPECT_EQ(p.steps[2].what, "drop");
+}
