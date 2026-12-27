@@ -1,0 +1,25 @@
+IVX patch 0003 of OpenAutoTransport v0.0.28 (GPL-3.0, as the module): message type 15, key, and protocolVersion 3.
+Applied by Bazel (git_override patches, -p1) after 0001 and 0002, through engine patch 0012. Why: the manager's media
+command (play, pause: IVX-PRJ-001 D3) had no way into the engine; its payload is JSON {"key":"play"|"pause"}.
+
+diff --git a/wire.capnp b/wire.capnp
+--- a/wire.capnp
++++ b/wire.capnp
+@@ -1,7 +1,8 @@
+ @0xb41c8c4c1b2a49c8;
+ 
+ # 2: IVX's types 11 to 14 (ivx-android-auto-plugin engine/patches/transport/0001); their payloads are JSON, engine/EVENTS.md.
+-const protocolVersion :UInt16 = 2;
++# 3: IVX's type 15, key (engine/patches/transport/0003); its payload is JSON, engine/EVENTS.md.
++const protocolVersion :UInt16 = 3;
+ 
+ enum MsgType {
+   video          @0;
+@@ -19,6 +20,7 @@
+   focusRequest   @12;   # IVX: the phone asks for audio or nav focus; the frontend decides
+   focusReply     @13;   # IVX: the frontend's answer to a focusRequest
+   status         @14;   # IVX: navigation, media playback and phone status
++  key            @15;   # IVX: a key the frontend presses for the phone (media play and pause alone)
+ }
+ 
+ struct Envelope {

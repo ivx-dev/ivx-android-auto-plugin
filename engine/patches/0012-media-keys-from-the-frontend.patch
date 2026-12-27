@@ -1,0 +1,95 @@
+IVX engine patch 0012: media keys from the frontend (M5 WP02).
+The manager's media command (play, pause: IVX-PRJ-001 D3) had no way into the engine. The transport gains type 15, key
+(patches/transport/0003, protocolVersion 3), listed here in MODULE.bazel; its payload is JSON {"key":"play"|"pause"}. The
+engine sends it to the phone on the input channel as an InputReport key event, down then up, with Android's key codes
+126 (media play) and 127 (media pause); the bridge's configuration declares those two in keycodes_supported. Any other
+key is refused with one log line. Without a session the key goes nowhere, as a touch does.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 3ba30eb..f0ad4f4 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -54,10 +54,11 @@ git_override(
+     module_name = "open_auto_transport",
+     remote = "https://github.com/buzzcola3/OpenAutoTransport.git",
+     tag = "v0.0.28",
+-    # IVX: its message types 11 to 14 (engine/patches/transport, copied here by engine/prepare.sh).
++    # IVX: its message types 11 to 15 (engine/patches/transport, copied here by engine/prepare.sh).
+     patches = [
+         "//third_party:transport_patches/0001-ivx-message-types.patch",
+         "//third_party:transport_patches/0002-shm-name-from-env.patch",
++        "//third_party:transport_patches/0003-key-type.patch",
+     ],
+     patch_strip = 1,
+ )
+diff --git a/include/Lite/InputSourceHandler.hpp b/include/Lite/InputSourceHandler.hpp
+index a60fd9e..88c8ef1 100644
+--- a/include/Lite/InputSourceHandler.hpp
++++ b/include/Lite/InputSourceHandler.hpp
+@@ -46,6 +46,10 @@ public:
+     /// Called from transport when a touch event arrives (HU → Phone).
+     void onTouchEvent(uint64_t timestamp, const void* data, size_t size);
+ 
++    /// IVX (engine patch 0012): a key from the frontend, JSON {"key":"play"|"pause"}, to the phone as a key
++    /// event (down, then up). Any other key is refused (IVX-PRJ-001 D3).
++    void onKeyEvent(uint64_t timestamp, const void* data, size_t size);
++
+     /// Apply config JSON (from ServiceConfig::getJson()) — extracts
+     /// touchscreen resolution and video margins.
+     void setConfig(const std::string& jsonStr);
+diff --git a/src/Lite/InputSourceHandler.cpp b/src/Lite/InputSourceHandler.cpp
+index 05234fe..f8354fe 100644
+--- a/src/Lite/InputSourceHandler.cpp
++++ b/src/Lite/InputSourceHandler.cpp
+@@ -138,6 +138,33 @@ void InputSourceHandler::handleKeyBindingRequest(const InMessage& msg,
+               Input::INPUT_MESSAGE_KEY_BINDING_RESPONSE, response);
+ }
+ 
++void InputSourceHandler::onKeyEvent(uint64_t timestamp, const void* data, size_t size) {
++    // Android's key codes for media play and pause; nothing else is pressed for the phone (IVX-PRJ-001 D3)
++    constexpr uint32_t kMediaPlay = 126, kMediaPause = 127;
++    const auto req = nlohmann::json::parse(static_cast<const char*>(data), static_cast<const char*>(data) + size,
++                                           nullptr, false);
++    const std::string key = req.is_object() ? req.value("key", "") : "";
++    if (key != "play" && key != "pause") {
++        AASDK_LOG(error) << "[LiteInputSource] KEY refused: only play and pause";
++        return;
++    }
++    if (touchChannelId_ == messenger::ChannelId::NONE) {
++        AASDK_LOG(error) << "[LiteInputSource] Cannot send key: channel not yet open";
++        return;
++    }
++    AASDK_LOG(info) << "[LiteInputSource] KEY " << key;
++    for (const bool down : {true, false}) {
++        aap_protobuf::service::inputsource::message::InputReport report;
++        report.set_timestamp(timestamp);
++        auto* k = report.mutable_key_event()->add_keys();
++        k->set_keycode(key == "play" ? kMediaPlay : kMediaPause);
++        k->set_down(down);
++        k->set_metastate(0);
++        sendProto(touchChannelId_, touchEncryptionType_, messenger::MessageType::SPECIFIC,
++                  Input::INPUT_MESSAGE_INPUT_REPORT, report);
++    }
++}
++
+ void InputSourceHandler::onTouchEvent(uint64_t timestamp,
+                                       const void* data, size_t size) {
+     constexpr size_t kExpectedSize = sizeof(float) * 2 + sizeof(uint32_t) * 2; // 16 bytes
+diff --git a/src/main.cpp b/src/main.cpp
+index f7f6c68..9d43aa1 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -264,6 +264,13 @@ int main(int argc, char* argv[])
+                 if (auto r = app->router()) r->controlHandler().onFocusReply(data, size);
+             });
+ 
++        // IVX (engine patch 0012): a key the frontend presses for the phone (media play and pause)
++        transport->addTypeHandler(
++            buzz::wire::MsgType::KEY,
++            [app](uint64_t timestamp, const void* data, std::size_t size) {
++                if (auto r = app->router()) r->inputSourceHandler().onKeyEvent(timestamp, data, size);
++            });
++
+         transport->addTypeHandler(
+             buzz::wire::MsgType::MICROPHONE_AUDIO,
+             [app](uint64_t timestamp, const void* data, std::size_t size) {

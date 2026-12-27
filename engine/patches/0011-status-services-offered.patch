@@ -1,0 +1,123 @@
+IVX engine patch 0011: the phone offered the navigation status, media playback status and phone status services (M5 WP02).
+Upstream's configuration (ServiceConfig) cannot declare them, so no phone sends its status, and 0004's status events never
+came. The bridge's configuration now declares them (channels 12, 13 and 14, as ChannelId has them); their messages reach
+0004's handlers and go out as status events, with nothing of their contents in a log. The media browser is not declared:
+playback status needs none. The engine logs the services it offers, by kind and channel ("Offers: ..."), nothing more.
+
+diff --git a/include/Configuration/ServiceConfig.hpp b/include/Configuration/ServiceConfig.hpp
+index 85d01c9..d530f81 100644
+--- a/include/Configuration/ServiceConfig.hpp
++++ b/include/Configuration/ServiceConfig.hpp
+@@ -43,6 +43,9 @@ public:
+     /// Build a textproto string from current JSON.
+     std::string toTextProto() const;
+ 
++    /// IVX (engine patch 0011): the services offered, by kind and channel ("media_sink@3 ..."), for the log.
++    std::string offered() const;
++
+ private:
+     /// Try to construct a ServiceDiscoveryResponse from the given JSON.
+     /// Returns empty string on success, error description on failure.
+diff --git a/src/Configuration/ServiceConfig.cpp b/src/Configuration/ServiceConfig.cpp
+index bf769e2..ba9521f 100644
+--- a/src/Configuration/ServiceConfig.cpp
++++ b/src/Configuration/ServiceConfig.cpp
+@@ -41,6 +41,9 @@
+ #include <aap_protobuf/service/inputsource/InputSourceService.pb.h>
+ #include <aap_protobuf/service/bluetooth/BluetoothService.pb.h>
+ #include <aap_protobuf/service/bluetooth/message/BluetoothPairingMethod.pb.h>
++#include <aap_protobuf/service/navigationstatus/NavigationStatusService.pb.h>
++#include <aap_protobuf/service/mediaplayback/MediaPlaybackStatusService.pb.h>
++#include <aap_protobuf/service/phonestatus/PhoneStatusService.pb.h>
+ 
+ namespace f1x::openauto::autoapp::configuration {
+ 
+@@ -229,6 +232,30 @@ std::string buildBluetooth(const json& j,
+     return {};
+ }
+ 
++// IVX (engine patch 0011): the three status services, so that the phone is offered them and sends its navigation, media
++// playback and phone status (their messages go out as 0004's status events; nothing of them is logged).
++std::string buildNavigationStatus(const json& j,
++                                  service::navigationstatus::NavigationStatusService* out) {
++    if (!j.contains("minimum_interval_ms") || !j.contains("type"))
++        return "navigation_status_service requires minimum_interval_ms and type";
++    out->set_minimum_interval_ms(j["minimum_interval_ms"].get<int32_t>());
++    using Type = service::navigationstatus::NavigationStatusService::InstrumentClusterType;
++    Type type;
++    auto err = parseEnum(j, "type", &type, service::navigationstatus::NavigationStatusService::InstrumentClusterType_Parse);
++    if (!err.empty()) return err;
++    out->set_type(type);
++    if (j.contains("image_options")) {
++        const auto& o = j["image_options"];
++        if (!o.contains("width") || !o.contains("height") || !o.contains("colour_depth_bits"))
++            return "image_options requires width, height and colour_depth_bits";
++        auto* io = out->mutable_image_options();
++        io->set_width(o["width"].get<int32_t>());
++        io->set_height(o["height"].get<int32_t>());
++        io->set_colour_depth_bits(o["colour_depth_bits"].get<int32_t>());
++    }
++    return {};
++}
++
+ std::string buildChannel(const json& j, service::Service* out) {
+     if (!j.contains("id"))
+         return "channel requires 'id'";
+@@ -249,6 +276,17 @@ std::string buildChannel(const json& j, service::Service* out) {
+     if (j.contains("bluetooth_service"))
+         return buildBluetooth(j["bluetooth_service"],
+                               out->mutable_bluetooth_service());
++    if (j.contains("navigation_status_service"))
++        return buildNavigationStatus(j["navigation_status_service"],
++                                     out->mutable_navigation_status_service());
++    if (j.contains("media_playback_service")) {
++        out->mutable_media_playback_service();
++        return {};
++    }
++    if (j.contains("phone_status_service")) {
++        out->mutable_phone_status_service();
++        return {};
++    }
+     return {};
+ }
+ 
+@@ -363,6 +401,26 @@ SDR ServiceConfig::toProto() const {
+     return proto;
+ }
+ 
++// IVX (engine patch 0011): which services the configuration offers the phone, by kind and channel, for the log. Kinds
++// only: nothing of their settings.
++std::string ServiceConfig::offered() const {
++    std::lock_guard lk(mu_);
++    std::string out;
++    if (!config_.contains("channels") || !config_["channels"].is_array()) return out;
++    for (const auto& ch : config_["channels"]) {
++        if (!ch.is_object()) continue;
++        for (const auto& [key, value] : ch.items()) {
++            (void)value;
++            if (key == "id") continue;
++            std::string kind = key;
++            if (kind.size() > 8 && kind.compare(kind.size() - 8, 8, "_service") == 0) kind.resize(kind.size() - 8);
++            if (!out.empty()) out += ' ';
++            out += kind + '@' + std::to_string(ch.value("id", -1));
++        }
++    }
++    return out;
++}
++
+ std::string ServiceConfig::toTextProto() const {
+     auto proto = toProto();
+     std::string out;
+diff --git a/src/main.cpp b/src/main.cpp
+index a47c89f..f7f6c68 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -278,6 +278,8 @@ int main(int argc, char* argv[])
+                     std::string(static_cast<const char*>(data), size));
+                 if (err.empty()) {
+                     OPENAUTO_LOG(info) << "[AutoApp] Received config from frontend.";
++                    // IVX (engine patch 0011): what the phone will be offered, by kind and channel
++                    OPENAUTO_LOG(info) << "[AutoApp] Offers: " << serviceConfig.offered();
+                     {
+                         std::lock_guard<std::mutex> lk(configMutex);
+                         configReady.store(true);

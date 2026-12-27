@@ -2,10 +2,11 @@
 
 The engine (OpenAutoCore at engine/PIN, with engine/patches) and its frontend, the plugin's system half, talk over
 OpenAutoTransport v0.0.28: a Cap'n Proto `Envelope{version, msgType, timestampUsec, data}` in shared memory. The engine is
-side A, the frontend side B. engine/patches/transport changes the transport in two ways:
+side A, the frontend side B. engine/patches/transport changes the transport in three ways:
 
 - 0001 adds message types 11 to 14 and sets `protocolVersion` to 2. A side still at version 1 does not know these types.
 - 0002 takes the shared memory's name from `IVX_AA_TRANSPORT_NAME` when it is set, else `openauto_core` as before.
+- 0003 adds message type 15, key, and sets `protocolVersion` to 3.
 
 This page lists only what the IVX patches add or change. Upstream's own types keep their upstream meaning: VIDEO, the
 audio streams, TOUCH, SENSOR, CONFIGURATION and CONTROL with its `device_list`. Every JSON body is UTF-8 JSON with no
@@ -75,6 +76,31 @@ here), else `missing`. Without the credential a phone fails in the handshake, so
 
 **heartbeat (7), engine to frontend.** `{}` every 500 ms from the engine's main loop, once its configuration is there. A
 killed engine sends no end and leaves its shared memory behind; the frontend knows it is gone when the heartbeat stops.
+
+## The phone's status services (engine patch 0011)
+
+Upstream's configuration could not declare them, so no phone sent its status. The frontend's configuration may now name, on
+a channel each (ChannelId: 12, 13, 14):
+
+    {"id": 12, "navigation_status_service": {"minimum_interval_ms": 500, "type": "ENUM"}}
+    {"id": 13, "media_playback_service": {}}
+    {"id": 14, "phone_status_service": {}}
+
+`type` is `ENUM` or `IMAGE` (with `image_options` `width`, `height`, `colour_depth_bits`); IVX asks for `ENUM`, never a
+picture. The phone's messages on them are the `status` events above. When the configuration arrives the engine logs what
+it offers, by kind and channel only: `[AutoApp] Offers: media_sink@3 ... navigation_status@12 media_playback@13
+phone_status@14`.
+
+## Keys (engine patch 0012)
+
+**key (15), frontend to engine.**
+
+    {"key":"play"}
+
+`play` or `pause` (IVX-PRJ-001 D3); the engine sends the phone an InputReport key event on the input channel, down then
+up, with Android's key code 126 (media play) or 127 (media pause), and logs `KEY play` or `KEY pause`. Any other key is
+refused with one log line. The configuration declares the two codes: `"keycodes_supported": [126, 127]` in
+`input_source_service`. Without a session the key goes nowhere.
 
 ## Settings the patches read
 

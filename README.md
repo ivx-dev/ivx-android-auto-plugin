@@ -63,6 +63,8 @@ manager over TIPC in a network namespace of its own (`block-network`), as the sh
 | 0008 | Bazel 9.1.0 (protobuf 33.4, rules_cc 0.2.17, rules_foreign_cc 0.15.1, capnp-cpp 1.5.0, boost 1.89, googletest 1.17.0.bcr.2, hermetic_cc_toolchain 4.3.0, the rest) | done: amd64 and arm64 built on 9.1.0 |
 | 0009 | the credential's state to the frontend (CONTROL `credential`: present or missing, and on `get_credential`), so the manager shows NO_CREDENTIAL instead of a handshake failing | done: built; the real engine with no files says missing (bridge/tests/engine_check.sh) |
 | 0010 | a heartbeat to the frontend every 500 ms, so a killed engine is seen | done: built; the bridge ends 2 s after the real engine is killed (engine_check.sh) |
+| 0011 | the phone offered the navigation status (as enums, never a picture), media playback status and phone status services, so it sends them; the engine logs what it offers, by kind and channel | done: built; the real engine says it offers all three (engine_check.sh) |
+| 0012 | media keys from the frontend: the transport's type 15, key (`patches/transport/0003`, protocolVersion 3), to the phone as play (126) or pause (127) key events; nothing else (D3) | done: built; the stand-in engine gets the manager's play and pause through the bridge (bridge_test) |
 
     engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 9.1.0, as every IVX repository
     engine/check-no-credential.sh /tmp/engine /tmp/engine/bazel-bin/openautocore
