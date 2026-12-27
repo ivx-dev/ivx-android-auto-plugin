@@ -157,6 +157,7 @@ struct Audio::Capture {
 struct Audio::Stream {
     GstElement* pipeline = nullptr;
     GstElement* src = nullptr;    // the role's appsrc
+    std::atomic<bool> ready{false};   // its start is done: its sound is taken
 
     ~Stream() {
         if (pipeline) gst_element_set_state(pipeline, GST_STATE_NULL);
@@ -186,7 +187,7 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
                               std::to_string(f.rate) + ",channels=" + std::to_string(f.channels) +
                               " ! queue leaky=downstream max-size-time=200000000 max-size-buffers=0 max-size-bytes=0 ! audioconvert ! "
                               "audioresample ! " + sink_ + " name=out";
-        auto n = std::make_unique<Stream>();
+        auto n = std::make_shared<Stream>();
         n->pipeline = launch(d, error);
         if (!n->pipeline) continue;
         n->src = child(n->pipeline, "src");
@@ -195,8 +196,12 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
         properties(out, word(r), media_role(r), t == tokens.end() ? std::string() : t->second);
         if (out) gst_object_unref(out);
         g_object_set(n->src, "max-bytes", static_cast<guint64>(1 << 20), "block", FALSE, nullptr);
-        gst_element_set_state(n->pipeline, GST_STATE_PLAYING);
-        s = std::move(n);
+        s = n;
+        // Started off this thread; closed before its start is done, the thread holds the last of it and ends it
+        std::thread([n] {
+            gst_element_set_state(n->pipeline, GST_STATE_PLAYING);   // may wait for the graph's link
+            n->ready = true;
+        }).detach();
     }
     if (!microphone) {
         if (capture_) capture_->stop = true;
@@ -237,7 +242,7 @@ void Audio::apply(const std::array<bool, 5>& open, bool microphone, const std::m
 void Audio::push(Role r, const void* data, size_t size) {
     std::lock_guard lk(mu_);
     auto& s = streams_[static_cast<size_t>(r)];
-    if (!s || !s->src || !size) { ++dropped_; return; }
+    if (!s || !s->src || !s->ready || !size) { ++dropped_; return; }
     GstBuffer* b = gst_buffer_new_allocate(nullptr, size, nullptr);
     gst_buffer_fill(b, 0, data, size);
     gst_app_src_push_buffer(GST_APP_SRC(s->src), b);

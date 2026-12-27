@@ -78,7 +78,10 @@ private:
     std::string sink_, source_;
     Microphone mic_;
     mutable std::mutex mu_;
-    std::array<std::unique_ptr<Stream>, 5> streams_;
+    // A role's stream starts on a thread of its own too: PipeWire's sink may wait in its start until the policy links it,
+    // and the control plane and the engine's reader never wait for that (the bench, 27 December: a hung bridge, the
+    // engine's ring full, the phone gone). Its sound is dropped until its start is done.
+    std::array<std::shared_ptr<Stream>, 5> streams_;
     // The microphone runs on a thread of its own: PipeWire's source waits in its start until the graph links it, and
     // the control plane never waits for that. Closed, it sends nothing more at once; its thread ends when its start does.
     std::shared_ptr<Capture> capture_;
