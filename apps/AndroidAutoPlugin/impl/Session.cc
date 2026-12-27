@@ -54,11 +54,14 @@ template <size_t N> void fit(char (&to)[N], const std::string& from) {
     to[n] = '\0';
 }
 
+// The pane's height: the whole screen's 400, or 338 under the System UI's top bar (62), which stays (IVX-HMI-BAR).
+bool tall_enough(uint32_t height) { return height == 400 || height == 338; }
+
 bool pane_fits(Shown shown, uint32_t width, uint32_t height) {   // §6.1: the shell's three sizes and the card
     switch (shown) {
         case CARD: return true;
-        case SIMPLE: return height == 400 && (width == 455 || width == 640);
-        case FULL: return height == 400 && (width == 910 || width == 1280);
+        case SIMPLE: return tall_enough(height) && (width == 455 || width == 640);
+        case FULL: return tall_enough(height) && (width == 910 || width == 1280);
         default: return false;
     }
 }

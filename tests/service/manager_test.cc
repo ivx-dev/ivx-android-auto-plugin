@@ -336,7 +336,12 @@ static void faces_and_steps() {
     CHECK(r.until_lines({"\"command\": \"present\"", "\"frames\": true", "\"generation\": 1", "\"width\": 1280"}));
     CHECK(r.show(PROJECTION_SIMPLE, 640, 400).reason == PLUGIN_OK);
     CHECK(r.until_lines({"\"command\": \"present\"", "\"shown\": \"simple\"", "\"frames\": false", "\"width\": 640"}));
+    // The same steps under the System UI's top bar, which takes 62 of the 400
+    CHECK(r.show(PROJECTION_FULL, 910, 338).reason == PLUGIN_OK);
+    CHECK(r.until_lines({"\"command\": \"present\"", "\"frames\": true", "\"generation\": 1", "\"height\": 338"}));
+    CHECK(r.show(PROJECTION_SIMPLE, 455, 338).reason == PLUGIN_OK);
     // Sizes the shell does not have, and no class
+    CHECK(r.show(PROJECTION_FULL, 910, 337).reason == PLUGIN_INVALID);
     CHECK(r.show(PROJECTION_FULL, 1000, 400).reason == PLUGIN_INVALID);
     CHECK(r.show(PROJECTION_SIMPLE, 910, 400).reason == PLUGIN_INVALID);
     CHECK(r.show(PROJECTION_FULL, 1280, 720).reason == PLUGIN_INVALID);
