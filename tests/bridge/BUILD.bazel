@@ -2,7 +2,7 @@
 # links, and its own few. It runs on the system's python3 with PyYAML, isolated (-I).
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["stub_bridge.py"])
+exports_files(["stub_bridge.py", "scripts/view-session.yaml"])   # and a script by name, for ivx-hmi's view host
 
 filegroup(
     name = "scripts",

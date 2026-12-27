@@ -1,0 +1,6 @@
+# For the view's pictures (ivx-hmi's view host): a session, what plays and the next turn; the test does the rest. The
+# names are made up.
+- {at: 0,   do: session_start}
+- {at: 0.2, do: bridge, event: {event: now_playing, title: "Stand-in song of the test", artist: "Stand-in band", playing: true}}
+- {at: 0.2, do: bridge, event: {event: next_turn, guiding: true, road: "Stand-in road", distance_m: 300, turn: 8}}
+- {at: 0.4, do: end}

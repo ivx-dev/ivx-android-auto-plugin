@@ -139,6 +139,28 @@ void hello_first() {
     CHECK(s.state().phase == system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_ATTACHED);
 }
 
+// A failure is the engine's that said it: a new engine's hello ends it, whatever it was, and a phone still plugged in is
+// taken (the car given its key starts the bridge again); the control, the same engine: the failure stays
+void a_new_engine_ends_a_failure() {
+    constexpr auto IDLE = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_IDLE;
+    constexpr auto FAILED = system_android_auto_ProjectionPhase_ProjectionPhase_PROJECTION_FAILED;
+    for (const char* why : {"no_credential", "handshake", "size", "transport"}) {
+        prj::Session s;
+        s.connected();
+        s.event(msg(R"({"event":"hello","version":1})"), T0);
+        s.event(msg(std::string(R"({"event":"ended","why":")") + why + R"("})"), T0);
+        s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+        CHECK(s.state().phase == FAILED);   // the same engine: nothing is taken
+        s.gone();
+        s.connected();
+        s.event(msg(R"({"event":"hello","version":1})"), T0);
+        CHECK(s.state().phase == IDLE);
+        s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+        s.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), T0);
+        CHECK(s.state().phase == READY);
+    }
+}
+
 // Without the bridge, nothing is queued for it: a bridge that comes later gets its hello first
 void nothing_queued_without_a_bridge() {
     prj::Session s;
@@ -167,6 +189,7 @@ void log_has_no_label() {
 
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> cases = {
+        {"a_new_engine_ends_a_failure", a_new_engine_ends_a_failure},
         {"answered_in_time", answered_in_time},
         {"focus_wait_ends_before_the_engine", focus_wait_ends_before_the_engine},
         {"hello_first", hello_first},

@@ -221,8 +221,9 @@ void Session::event(const json::Object& e, Clock::time_point now) {
     if (name == "hello") {
         hello_ok_ = e.number("version") == kVersion;
         if (!hello_ok_) say("bridge speaks another version: its messages are not read");
-        // Theia started the engine again: what failed with the last one is over
-        else if (state_.phase == FAILED && state_.problem == ENGINE) phase(IDLE);
+        // Theia started the engine again: whatever failed with the last one is over, a missing key too (a car that has
+        // just got its key starts the bridge again, the phone still plugged in); the new engine says its own
+        else if (state_.phase == FAILED) phase(IDLE);
         return;
     }
     if (!hello_ok_) {

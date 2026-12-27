@@ -13,7 +13,7 @@ view:
   qml: AndroidAuto.View
   icon: phone
   order: 14
-  presentations: [{id: full, kind: full}, {id: card, kind: card, compact: true}]
+  presentations: [{id: full, kind: full, head: false, edge: true}, {id: card, kind: card, compact: true}]
 system:
   # No `folders: [run]`: that would make /run/ivx-plugins/android-auto 0750 theia:theia, closed to the phone plugin. The
   # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0750) for the

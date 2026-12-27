@@ -23,7 +23,7 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | `standin/` | a stand-in engine (`standin/README.md`): our own clips and scripted channels on the same transport, for the host and the guest | GPL-3.0 |
 | `system/` | the model: `system/android_auto/package.art` (plugin 29, `system.android_auto`) and its compositions | Apache-2.0 |
 | `apps/AndroidAutoPlugin/` | `ivx-prj-manager`, the model's Theia node (0xd0495301/29): the session's phases and generations, L8's grants, leases through the audio service, one guidance, one call, driving; the bridge's socket. `lib/` and `main/` are generated, `impl/` is ours | Apache-2.0 |
-| `apps/AndroidAutoView/`, `qml/` | the view IVI Core loads (0xd0495302/29). Its first form only: the state and two keys (end, play/pause). The faces at 455, 910 and 1280 and the picture as a texture come next (WP04) | Apache-2.0 |
+| `apps/AndroidAutoView/`, `qml/` | the view IVI Core loads (0xd0495302/29), on ivx-hmi's catalog alone: the card on Home and the simple face (455, 640) in words, never the picture; the full face (910, 1280) the phone's picture from edge to edge (the catalog's `Projection` on the frame socket), or what to do or what went wrong in words. Each face asks the manager for the screen at its room's size (Show) and gives it back when it goes (Withdraw), unless another face has come; End is Disconnect, a person's press | Apache-2.0 |
 | `tests/` | the manager's tests: its rules alone (`session/`), and its process against a stub of the bridge playing `standin/scripts` (`service/`, `bridge/`), with their controls (`controls.py`) | Apache-2.0 |
 
 ## The manager
@@ -44,6 +44,8 @@ The bridge, the engine and the stand-in are Bazel modules of their own; their co
 
 `manager_test` starts, for each case, a stub of the bridge (system python3 with PyYAML) and the manager, and asks the
 manager over TIPC in a network namespace of its own (`block-network`), as the shell, the audio service and Nina would.
+The view is tested in ivx-hmi's view host, where IVI Core loads it, against the same stub and a stand-in of the frame
+socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 
 | rule | case | IVX-PRJ-001 |
 |---|---|---|
@@ -53,7 +55,7 @@ manager over TIPC in a network namespace of its own (`block-network`), as the sh
 | the phone's call during a session takes the call role; ending the session hangs nothing up | call_is_the_call_role, end_during_a_call_hangs_nothing_up | §6.6 |
 | one guidance: navigation's focus is native while native navigation guides; the last started wins | one_guidance, native_guidance_takes_over | AA-T03, §6.6 |
 | the engine restarted by Theia ends `failed(engine)`; the next session is the next generation | killed_engine, generations | §3 |
-| no credential: `failed(no_credential)`, a phone not taken until it is gone | no_credential | §5.4 |
+| no credential: `failed(no_credential)`, a phone not taken until it is gone or a new engine says hello (a car given its key starts the bridge again); a new engine ends every failure of the last | no_credential, a_new_engine_ends_a_failure | §5.4 |
 | the car's driving and night, again to a bridge that comes later; never a position | car_readings, nothing_queued_without_a_bridge | §6.7, D2 |
 | nothing of the phone's content in the manager's log | nothing_of_the_phone_in_the_log, log_has_no_label | AA-T05, §6.8 |
 | what needs a session is refused without one; the bridge's messages before its hello, of another version or not JSON are not read | refused_without_a_session, another_version, not_a_message, hello_first, json_reads_flat_objects | |
