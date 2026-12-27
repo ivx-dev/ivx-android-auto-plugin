@@ -85,6 +85,9 @@ bonded, selected phone). It hands the selected phone's connection over as patch 
 - The socket: `/run/ivx-plugins/android-auto/bt-handoff` (`IVX_AA_BT_HANDOFF`), in this plugin's unit's
   `RuntimeDirectory=ivx-plugins/android-auto`, mode 0660, group `ivx-android-auto`.
 - The phone plugin's unit has `SupplementaryGroups=ivx-android-auto` and `aa_handoff` set to that path.
+- The folder is this plugin's unit's, not plugin.yaml's `run` (which would be theia's): `Group=ivx-android-auto`,
+  `RuntimeDirectory=ivx-plugins/android-auto`, `RuntimeDirectoryMode=0750`. The users `ivx-phone` and `ivx-android-auto`
+  and their groups come with the base, so the phone starts in a car without this plugin.
 
 
     engine/prepare.sh /tmp/engine && cd /tmp/engine && bazel build -c opt //:openautocore    # Bazel 9.1.0, as every IVX repository

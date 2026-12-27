@@ -15,5 +15,7 @@ view:
   order: 14
   presentations: [{id: full, kind: full}, {id: card, kind: card, compact: true}]
 system:
-  folders: [run]           # the bridge's socket (RuntimeDirectory); nothing of the phone's is kept (§6.8)
+  # No `folders: [run]`: that would make /run/ivx-plugins/android-auto 0750 theia:theia, closed to the phone plugin. The
+  # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0750) for the
+  # bridge's socket and the wireless hand-over; nothing of the phone's is kept (§6.8).
   memory_mb: 64
