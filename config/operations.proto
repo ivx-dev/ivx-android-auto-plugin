@@ -1,0 +1,16 @@
+// Made by plugins/generate from system/android_auto/package.art. NO_SIDE_EFFECTS: it only reads.
+syntax = "proto3";
+package system_android_auto;
+
+import "system/android_auto/android_auto.proto";
+
+service ProjectionControl {
+    rpc Now(ProjectionNow) returns (ProjectionState) { option idempotency_level = NO_SIDE_EFFECTS; }
+    rpc Show(ProjectionShow) returns (ProjectionAnswer);
+    rpc Withdraw(ProjectionWithdraw) returns (ProjectionAnswer);
+    rpc End(ProjectionEnd) returns (ProjectionAnswer);
+    rpc Media(ProjectionMedia) returns (ProjectionAnswer);
+    rpc Lease(ProjectionLeaseAnswer) returns (ProjectionAnswer);
+    rpc NativeGuidance(ProjectionNativeGuidance) returns (ProjectionAnswer);
+    rpc Car(ProjectionCar) returns (ProjectionAnswer);
+}

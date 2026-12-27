@@ -1,0 +1,15 @@
+load("@ivx_hmi//bazel:plugin.bzl", "plugin_folder")
+
+exports_files(["config/android_auto.json", "plugin.yaml"])
+
+# android-auto.tar: the folder as it is installed. Without `nina` in it Nina does not take the plugin.
+plugin_folder(
+    name = "android-auto",
+    package = "android_auto",
+    plugin = "android-auto",
+    protos = [
+        "//proto/system/android_auto:android_auto.proto",
+        "@ivx_hmi//plugins/common:proto/system/ivx_plugin/ivx_plugin.proto",
+    ],
+    view = "//apps/AndroidAutoView/library:AndroidAutoView",
+)

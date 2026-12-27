@@ -1,0 +1,17 @@
+{
+  "package": "system.android_auto",
+  "nodes": {
+    "android_auto_plugin": {
+      "bridge": "/run/ivx-plugins/android-auto/bridge.sock",
+      "stand_in": false
+    },
+    "process": {
+      "bridge": "/run/ivx-plugins/android-auto/bridge.sock",
+      "stand_in": false
+    }
+  },
+  "aliases": {
+    "process": "android_auto_plugin",
+    "view": "android_auto_view"
+  }
+}

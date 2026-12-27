@@ -1,0 +1,21 @@
+#!/bin/sh
+# After a change of system/android_auto/*.art: Theia's generated files made anew (apps/*/lib, apps/*/main,
+# apps/AndroidAutoView/library, proto, config). What is ours (apps/*/impl, the model) is left alone.
+#   HMI=<checkout of ivx-hmi> THEIA_ROOT=<checkout of Theia> PATH=<its artheia>:$PATH scripts/generate
+# Both at the commits of MODULE.bazel (Theia at ivx-hmi's pin). HMI is written to (plugins/android_auto): give it one of
+# your own. It fetches the shared models from ivx's main, as ivx-hmi's plugins/generate does.
+set -eu
+cd "$(dirname "$0")/.."
+to=$HMI/plugins/android_auto
+pin=$(grep -A2 'module_name = "ivx_hmi"' MODULE.bazel | sed -n 's/.*commit = "\(.*\)".*/\1/p')
+[ "$(git -C "$HMI" rev-parse HEAD)" = "$pin" ] || { echo "generate: HMI is not at $pin" >&2; exit 2; }
+mkdir -p "$to/system"
+ln -sfn ../../common/system/ivx_plugin "$to/system/ivx_plugin"
+cp -a system/android_auto "$to/system/"
+cp -a apps proto config qml plugin.yaml BUILD.bazel MODULE.bazel README.md .gitignore "$to/"   # the last three: the generator keeps them as they are
+python3 "$HMI/plugins/generate" plugins/android_auto
+for part in apps/AndroidAutoPlugin/lib apps/AndroidAutoPlugin/main apps/AndroidAutoView/lib apps/AndroidAutoView/library proto config; do
+    mkdir -p "$part"; cp -a "$to/$part/." "$part/"
+done
+# What is ivx-hmi's own by its path there is another repository's here.
+git diff --stat -- apps proto config

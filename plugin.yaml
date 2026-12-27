@@ -1,0 +1,19 @@
+# Android Auto (IVX-PRJ-001): the phone's own screen in the car, by cable first. GPL-3.0 as a whole (README.md); this
+# process, the manager, is Apache-2.0 and links nothing of the engine's.
+name: android-auto
+id: 29                     # ivx manifests/addresses.yaml
+version: 0.1.0
+category: phone
+description: the phone's Android Auto on the car's screen, by cable; its sound through the car's audio service
+targets: [ivx]
+needs: [ivx-view/2]
+view:
+  title: Android Auto
+  library: libAndroidAutoView.so
+  qml: AndroidAuto.View
+  icon: phone
+  order: 14
+  presentations: [{id: full, kind: full}, {id: card, kind: card, compact: true}]
+system:
+  folders: [run]           # the bridge's socket (RuntimeDirectory); nothing of the phone's is kept (§6.8)
+  memory_mb: 64

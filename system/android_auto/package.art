@@ -12,7 +12,7 @@ enum ProjectionPhase {
     PROJECTION_ATTACHED = 2         // a phone is there (USB switched to the accessory mode, or the wireless start done)
     PROJECTION_NEGOTIATING = 3      // version, TLS, service discovery
     PROJECTION_READY = 4            // a session: the phone may present, nothing is shown
-    PROJECTION_PRESENTING = 5       // L8 granted a class; frames of this generation go to the view
+    PROJECTION_PRESENTING = 5       // L8 granted a class; with FULL alone, frames of this generation go to the view
     PROJECTION_RELEASING = 6        // the phone or the person ended it; its grants are given back
     PROJECTION_FAILED = 7           // see `problem`; back to IDLE when the phone is gone
 }
@@ -93,7 +93,7 @@ interface clientServer   ProjectionControl {
     operation Car(in request: ProjectionCar) returns ProjectionAnswer
 }
 
-node atomic AndroidAutoManager {
+node atomic AndroidAutoPlugin {   // the manager, ivx-prj-manager (the generator names a plugin's process <Name>Plugin)
     tipc type=0xd0495301 instance=29
     requires_timers
     reporting = true

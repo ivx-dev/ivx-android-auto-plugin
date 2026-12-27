@@ -1,2 +1,4 @@
 bazel-*
 /build/
+__pycache__/
+/.theia
