@@ -14,7 +14,7 @@ bazel_dep(name = "rules_shell", version = "0.6.1")
 bazel_dep(name = "ivx_hmi", version = "0.0.0")
 git_override(
     module_name = "ivx_hmi",
-    commit = "11ce1b8e25249db9a7cfca91c49327a669d4c29e",   # Projection (the catalog element) in ivx-hmi
+    commit = "d6afb8ec5e232fc824e606eb512073f81c9fb016",   # Projection (the catalog element) with the crop, in ivx-hmi
     remote = "https://github.com/ivx-dev/ivx-hmi.git",
 )
 
