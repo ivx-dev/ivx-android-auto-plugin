@@ -24,7 +24,9 @@ DEPENDS += "ivx-android-auto-engine ivx-android-auto-bridge capnproto boost prot
 ITS = "${datadir}/ivx/plugins/android-auto"
 do_install:append() {
     # CMake lays the unit too: with it the plugin is none of the supervisor's children. The file itself is ivx-android-auto-system's.
+    # So is its log's drop-in, which CMake lays beside it in a build with log files.
     rm ${D}${systemd_system_unitdir}/ivx-android-auto.service
+    rm -rf ${D}${systemd_system_unitdir}/ivx-android-auto.service.d
     rmdir -p --ignore-fail-on-non-empty ${D}${systemd_system_unitdir}
     install -m 0755 -t ${D}${libexecdir}/ivx/android-auto ${STAGING_DIR_HOST}${libexecdir}/ivx-android-auto/openautocore ${STAGING_DIR_HOST}${libexecdir}/ivx-android-auto/ivx-prj-bridge
     # GPL-3.0 section 6: the licence, and where the source of these very programs is.

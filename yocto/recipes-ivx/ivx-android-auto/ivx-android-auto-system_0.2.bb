@@ -17,6 +17,8 @@ IVX_AA_CONVERT ?= "videoconvert ! video/x-raw,format=NV12"
 # A phone that offers neither photographs nor adb has only an interface that any device may have: such a one is taken from these makers
 # alone (idVendor: Google, Samsung). Every phone that has switched to Android Auto has Google's.
 IVX_AA_PHONE_MAKERS ?= "18d1|04e8"
+IVX_LOG_FILES ??= ""
+IVX_LOG_LIMIT ??= ""
 do_install() {
     install -D -m 0644 -t ${D}${systemd_system_unitdir} ${S}/ivx-android-auto.service ${S}/ivx-android-auto-bridge.service ${S}/ivx-android-auto-engine.service
     sed -i -e 's|@DECODER@|${IVX_AA_DECODER}|' -e 's|@CONVERT@|${IVX_AA_CONVERT}|' ${D}${systemd_system_unitdir}/ivx-android-auto-bridge.service
@@ -25,10 +27,17 @@ do_install() {
     install -d ${D}${nonarch_base_libdir}/udev/rules.d
     sed 's/@MAKERS@/${IVX_AA_PHONE_MAKERS}/' ${S}/70-ivx-android-auto.rules.in > ${D}${nonarch_base_libdir}/udev/rules.d/70-ivx-android-auto.rules
     chmod 0644 ${D}${nonarch_base_libdir}/udev/rules.d/70-ivx-android-auto.rules
+    # The process's log, in a build with log files (meta-ivx, ivx-plugin-interface.bbclass): the lines of ivx-hmi's plugins/tree.cmake, ivx_plugin_unit_log.
+    if [ "${IVX_LOG_FILES}" = 1 ]; then
+        install -d ${D}${systemd_system_unitdir}/ivx-android-auto.service.d
+        printf '[Service]\nLogsDirectory=ivx-android-auto\nLogsDirectoryMode=0750\nEnvironment="THEIA_LOGGER=file:/var/log/ivx-android-auto/ivx-android-auto.log%s"\n' '${IVX_LOG_LIMIT}' \
+            > ${D}${systemd_system_unitdir}/ivx-android-auto.service.d/ivx-log.conf
+        chmod 0644 ${D}${systemd_system_unitdir}/ivx-android-auto.service.d/ivx-log.conf
+    fi
 }
 PACKAGE_ARCH = "${MACHINE_ARCH}"
 SYSTEMD_SERVICE:${PN} = "ivx-android-auto.service ivx-android-auto-bridge.service ivx-android-auto-engine.service"
-FILES:${PN} += "${sysconfdir}/ivx/services.d/android-auto.yaml ${nonarch_libdir}/tmpfiles.d/ivx-android-auto.conf ${nonarch_base_libdir}/udev/rules.d"
+FILES:${PN} += "${systemd_system_unitdir}/ivx-android-auto.service.d ${sysconfdir}/ivx/services.d/android-auto.yaml ${nonarch_libdir}/tmpfiles.d/ivx-android-auto.conf ${nonarch_base_libdir}/udev/rules.d"
 # What the bridge asks GStreamer for by name; the decoder is the board's.
 RDEPENDS:${PN} = "ivx-service-users gstreamer1.0-plugins-base-app gstreamer1.0-plugins-base-videoconvertscale \
                   gstreamer1.0-plugins-base-audioconvert gstreamer1.0-plugins-base-audioresample gstreamer1.0-plugins-bad-videoparsersbad gstreamer1.0-pipewire"
