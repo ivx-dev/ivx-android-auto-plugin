@@ -19,6 +19,9 @@ system:
   # unit makes it (Group=ivx-android-auto, RuntimeDirectory=ivx-plugins/android-auto, RuntimeDirectoryMode=0751) for the
   # bridge's socket and the wireless hand-over; nothing of the phone's is kept (§6.8).
   memory_mb: 64
+  units:                   # what a unit of its own opens beyond unix and tipc (ivx-hmi ivi-core/README.md)
+    ivx-android-auto-engine.service:  # openautocore, the projection engine, opens netlink (yocto/)
+      address_families: [netlink]
   # The bridge's sound, one part of several roles (audiod/README.md); the phone's assistant is a Call.
   services:
     - {name: android-auto, provided_by: image, audio: {roles: [Music, Navigation, Call, System]}}
