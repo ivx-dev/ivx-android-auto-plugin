@@ -85,6 +85,9 @@ std::pair<QString, QString> said(const system_android_auto_ProjectionState& s) {
                 case PROJECTION_TRANSPORT: return {tr("The phone was disconnected"), tr("Check the cable, and plug it in again.")};
                 default: return {tr("Android Auto is not working"), ""};
             }
+        case PROJECTION_IDLE:   // the phone's own end of it, still on its cable
+            if (s.connection) return {tr("Android Auto was ended on the phone"), tr("Your phone is still plugged in.")};
+            [[fallthrough]];
         default: return {tr("Plug in your phone"), tr("Android Auto starts when your phone is connected by its cable.")};
     }
 }
@@ -161,7 +164,13 @@ static bool connectable(const system_android_auto_ProjectionState& s) {
 
 QVariantMap AndroidAutoInView::map(const State& s) {
     const bool session = s.phase == PROJECTION_READY || s.phase == PROJECTION_PRESENTING;
+    // For the shell (ivx-hmi ivi-core/README.md): the phone that is there now, whose screen comes up by itself once; and what
+    // Settings offers a person to press
+    QVariantMap offer;
+    if (connectable(s)) offer = {{"call", "connect"}, {"name", tr("Connect")}};
     return {
+        {"visit", s.connection},
+        {"offer", offer},
         {"phase", word(s.phase)},
         {"problem", word(s.problem)},
         {"session", session},

@@ -2,7 +2,7 @@
 # process, the manager, is Apache-2.0 and links nothing of the engine's.
 name: android-auto
 id: 29                     # ivx manifests/addresses.yaml
-version: 0.2.1
+version: 0.2.2
 category: phone
 description: the phone's Android Auto on the car's screen, by cable; its sound through the car's audio service
 avatar: avatar.webp
@@ -13,6 +13,10 @@ view:
   library: libAndroidAutoView.so
   qml: AndroidAuto.View
   icon: phone
+  # No button in the top bar: its page comes up by itself when a phone on its cable shows its
+  # screen, and goes with it (`visit`, ivx-hmi ivi-core/README.md); its card is on Home while it lasts, and Settings, Plugins
+  # says how it is and what to do.
+  launcher: false
   order: 14
   presentations: [{id: full, kind: full, head: false, edge: true}, {id: card, kind: card, compact: true}]
 system:
