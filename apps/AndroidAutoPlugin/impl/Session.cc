@@ -226,8 +226,17 @@ void Session::connected() {
     say("bridge connected");
 }
 
-void Session::gone() {
+void Session::leave() {
+    back_by_.reset();
+    if (state_.connection == 0) return;
+    say("the phone's connection " + std::to_string(state_.connection) + " is over");
+    state_.connection = 0;
+    changed_ = true;
+}
+
+void Session::gone(Clock::time_point now) {
     if (!connected_) return;
+    if (state_.connection != 0) back_by_ = now + kEngineBack;
     connected_ = false;
     hello_ok_ = false;
     commands_.clear();
@@ -260,6 +269,7 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         // ATTACHED already: the person's Connect, which the bridge confirms
         if (state_.phase != IDLE && state_.phase != ATTACHED) { say(std::string("attached in ") + word(state_.phase) + ": dropped"); return; }
         state_.transport = t == "usb" ? USB : WIFI;
+        back_by_.reset();   // the phone is there, whichever engine says it
         phase(ATTACHED);
         return;
     }
@@ -273,6 +283,8 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         const auto w = e.number("width"), h = e.number("height");
         if (!w || !h || *w == 0 || *h == 0) { say("session without its size: dropped"); return; }
         ++state_.generation;
+        // The connection is the phone on its cable, not the session: what ends and starts again on it is the same one
+        if (state_.connection == 0) state_.connection = ++connections_;
         fit(state_.phone, e.text("phone"));
         state_.width = *w;
         state_.height = *h;
@@ -328,6 +340,7 @@ void Session::event(const json::Object& e, Clock::time_point now) {
         return;
     }
     if (name == "detached") {   // the phone is gone: a failure is over too
+        leave();
         phase(IDLE);
         clear();
         return;
@@ -395,6 +408,7 @@ void Session::answer(uint32_t id, const std::string& kind, const std::string& re
 }
 
 void Session::tick(Clock::time_point now) {
+    if (back_by_ && *back_by_ <= now) leave();
     for (auto h = held_.begin(); h != held_.end();) {
         if (h->until > now) { ++h; continue; }
         say("a focus request held past its time: the engine's default answers it");

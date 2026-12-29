@@ -91,6 +91,7 @@ message ProjectionState {
     ProjectionNowPlaying now_playing = 13;
     ProjectionNextTurn next_turn = 14;
     bool driving = 15;
+    uint32 connection = 16;
 }
 
 message ProjectionNow {

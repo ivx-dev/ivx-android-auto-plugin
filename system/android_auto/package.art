@@ -71,6 +71,7 @@ message ProjectionState {
     ProjectionNowPlaying now_playing
     ProjectionNextTurn next_turn
     bool driving                            // as the car reports it; typing on the phone's picture is the phone's rule to apply
+    uint32 connection                       // the phone that is there now, one more for each: from its first session until it is unplugged; 0: none
 }
 
 message ProjectionNow { }

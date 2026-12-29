@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,10 @@ struct AudioAsk {
 // is held and answered when the session comes, within the same 450 ms from its coming; else the engine's default stands.
 inline constexpr std::chrono::milliseconds kFocusWait{450};
 
+// The engine went, and a phone was there: Theia starts another (RestartSec 2 s), which finds the phone on the same cable and says
+// attached. By then it must have, or the phone is taken to be gone.
+inline constexpr std::chrono::seconds kEngineBack{20};
+
 class Session {
 public:
     using Log = std::function<void(const std::string&)>;   // states, reasons, sizes: never the phone's content
@@ -54,7 +59,7 @@ public:
 
     // ---- the bridge ---------------------------------------------------------------------------------------------
     void connected();                                  // its socket is there: hello and the car's readings go out
-    void gone();                                       // its socket went away: the engine with it (§3: failed(engine))
+    void gone(Clock::time_point now = Clock::now());   // its socket went away: the engine with it (§3: failed(engine))
     void event(const json::Object& e, Clock::time_point now);   // one message of the bridge (BRIDGE.md)
     void tick(Clock::time_point now);                  // focus requests the audio service did not answer in time
 
@@ -100,6 +105,7 @@ private:
     bool in_session() const;   // READY or PRESENTING: the phone talks
     bool linked() const;       // ATTACHED to PRESENTING: there is something to end
     void phase(Phase p, Problem why = system_android_auto_ProjectionProblem_ProjectionProblem_PROJECTION_NO_PROBLEM);
+    void leave();              // the phone is no longer there: its connection is over
     void clear();              // what the session had: its grants, its contents, its label
     void send(json::Object command);
     void reply_audio(uint32_t id, const char* state);
@@ -120,6 +126,8 @@ private:
     bool native_ = false;          // native navigation guides
     bool night_ = false;
     bool changed_ = true;
+    uint32_t connections_ = 0;     // since the start of this process
+    std::optional<Clock::time_point> back_by_;   // the engine went under a phone: when it must have it again
     std::map<Role, Pending> pending_;
     std::vector<Held> held_;       // in the order they came
     std::map<Role, AudioAsk::Mode> again_;   // granted when the audio service went: asked again when it is back

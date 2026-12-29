@@ -26,6 +26,17 @@ gets is the owner's decision D1; until then the plugin runs against the stand-in
 | `apps/AndroidAutoView/`, `qml/` | the view IVI Core loads (0xd0495302/29), on ivx-hmi's catalog alone: the card on Home and the simple face (455, 640) in words, never the picture; the full face (910, 1280) the phone's picture from edge to edge (the catalog's `Projection` on the frame socket), or what to do or what went wrong in words. Each face asks the manager for the screen at its room's size (Show) and gives it back when it goes (Withdraw), unless another face has come; End is Disconnect, a person's press | Apache-2.0 |
 | `tests/` | the manager's tests: its rules alone (`session/`), and its process against a stub of the bridge playing `standin/scripts` (`service/`, `bridge/`), with their controls (`controls.py`) | Apache-2.0 |
 
+## In the car
+
+There is no button for it in the top bar. A phone that is plugged in and shows its screen brings the page up by itself, once; unplugged,
+the page goes and what was there before is there again. Whoever leaves it finds it by its card on Home, which is there while the phone is, or asks
+Nina. A call, the settings and typing come first, and it comes after them. This is ivx-hmi's (`ivi-core/README.md`, "A page that comes by itself";
+its System UI of 29 December 2026 or later): the view says the connection's number (`visit`). An older System UI
+opens the page from the card alone, which then stands on Home all the time.
+
+Settings, Plugins, Car, Android Auto says how it is: no phone, no key, that the phone asks to be allowed, or that it refused; and has
+Connect where the phone is plugged in and was not taken.
+
 ## The manager
 
 From the repository's top, with the pinned Bazel (`scripts/bazel`, 9.1.0). `CACHE` is the Bazel output root to use (the
@@ -65,6 +76,7 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | what needs a session is refused without one; the bridge's messages before its hello, of another version or not JSON are not read | refused_without_a_session, another_version, not_a_message, hello_first, json_reads_flat_objects | |
 | the person's End is `disconnected` while the phone stays, not idle; Connect starts it again without unplugging, the next generation; a new bridge forgets the End | ended_by_the_person, disconnect_then_connect, the_persons_end_then_connect, connect_after_the_bridge_gave_up, a_new_bridge_forgets_the_end, end_before_the_session | AA-S02, AA-S03 |
 | a focus request before the session is held and answered from the audio service when the session comes, within its 450 ms; past them, the engine's default | focus_before_ready_is_held, focus_held_for_its_time | AA-S08 |
+| the phone on its cable is one connection from its first session until it is unplugged, whatever ends and starts again on it, a restarted engine too: by it the shell brings the phone's screen up once and takes it away | connection_is_the_cable, connection_over_an_engine, unplugged_and_plugged_again, killed_engine | |
 | the audio service restarted: its grants are lost at once, and asked again when it is back for what the phone still holds; the session goes on | audio_service_back, audio_back_asks_again | |
 
 ## The engine's patches (WP01's list, in order)

@@ -384,6 +384,79 @@ void audio_back_asks_again() {
     CHECK(!u.audio_wanted());
 }
 
+// The connection is the phone on its cable (0.2.2): it begins with the first session, outlasts the session's end, a failure and
+// the person's Disconnect, and is over when the phone is unplugged. The next plug is the next one.
+void connection_is_the_cable() {
+    const std::string session = R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})";
+    prj::Session s;
+    s.connected();
+    s.event(msg(R"({"event":"hello","version":1})"), T0);
+    CHECK(s.state().connection == 0);
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    s.event(msg(R"({"event":"negotiating"})"), T0);
+    CHECK(s.state().connection == 0);   // not allowed on the phone yet: nothing of it is to be shown
+    s.event(msg(session), T0);
+    CHECK(s.state().connection == 1);
+    CHECK(s.show(system_android_auto_ProjectionClass_ProjectionClass_PROJECTION_FULL, 1280, 338) == prj::Said::Ok);
+    CHECK(s.withdraw() == prj::Said::Ok && s.state().connection == 1);
+    s.event(msg(R"({"event":"ended","why":"phone"})"), T0);
+    CHECK(s.state().connection == 1);
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    s.event(msg(session), T0);
+    CHECK(s.state().generation == 2 && s.state().connection == 1);
+    CHECK(s.end() == prj::Said::Ok);
+    s.event(msg(R"({"event":"ended","why":"person"})"), T0);
+    CHECK(s.state().connection == 1);
+    CHECK(s.connect() == prj::Said::Ok);
+    s.event(msg(session), T0);
+    s.event(msg(R"({"event":"ended","why":"transport"})"), T0);
+    CHECK(s.state().connection == 1);
+    s.take_changed();
+    s.event(msg(R"({"event":"detached"})"), T0);
+    CHECK(s.state().connection == 0 && s.take_changed());
+    s.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    CHECK(s.state().connection == 0);
+    s.event(msg(session), T0);
+    CHECK(s.state().connection == 2);
+    // A phone that is refused was never shown
+    prj::Session r;
+    r.connected();
+    r.event(msg(R"({"event":"hello","version":1})"), T0);
+    r.event(msg(R"({"event":"attached","transport":"usb"})"), T0);
+    r.event(msg(R"({"event":"ended","why":"handshake"})"), T0);
+    CHECK(r.state().connection == 0);
+}
+
+// The engine goes under a phone and another finds it again on the same cable: the same connection. When none does in time, or
+// the phone was unplugged meanwhile, it is over.
+void connection_over_an_engine() {
+    const std::string hello = R"({"event":"hello","version":1})", attached = R"({"event":"attached","transport":"usb"})";
+    const auto late = T0 + prj::kEngineBack;
+    auto s = ready();
+    s.gone(T0);
+    s.tick(late - std::chrono::milliseconds(1));
+    CHECK(s.state().connection == 1);
+    s.connected();
+    s.event(msg(hello), T0);
+    s.event(msg(attached), T0);
+    s.tick(late + std::chrono::minutes(1));   // found again: nothing is waited for
+    CHECK(s.state().connection == 1);
+    s.event(msg(R"({"event":"session","phone":"Stand-in phone 7","width":1280,"height":720})"), T0);
+    CHECK(s.state().generation == 2 && s.state().connection == 1);
+    auto t = ready();
+    t.gone(T0);
+    t.connected();
+    t.event(msg(hello), T0);   // the new engine finds no phone, and says nothing of one
+    t.take_changed();
+    t.tick(late);
+    CHECK(t.state().connection == 0 && t.take_changed());
+    auto u = ready();
+    u.event(msg(R"({"event":"ended","why":"phone"})"), T0);   // no session, and the engine goes
+    u.gone(T0);
+    u.tick(late);
+    CHECK(u.state().connection == 0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -391,6 +464,8 @@ int main(int argc, char** argv) {
         {"a_new_bridge_forgets_the_end", a_new_bridge_forgets_the_end},
         {"a_new_engine_ends_a_failure", a_new_engine_ends_a_failure},
         {"audio_back_asks_again", audio_back_asks_again},
+        {"connection_is_the_cable", connection_is_the_cable},
+        {"connection_over_an_engine", connection_over_an_engine},
         {"connect_after_the_bridge_gave_up", connect_after_the_bridge_gave_up},
         {"end_before_the_session", end_before_the_session},
         {"focus_held_for_its_time", focus_held_for_its_time},

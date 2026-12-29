@@ -481,6 +481,7 @@ static void killed_engine() {
     s = r.now();
     CHECK(s.generation == 2);
     CHECK(s.problem == PROJECTION_NO_PROBLEM);
+    CHECK(s.connection == 1);   // the same phone on the same cable: its screen does not come up a second time
 }
 
 // The engine killed while the phone held media's lease: given back at once
@@ -563,6 +564,18 @@ static void audio_service_gone() {
     r.stop_audio();
     CHECK(r.until([](const ProjectionState& s) { return Rig::lease(s, PROJECTION_MEDIA) == PROJECTION_LOST; }));
     CHECK(r.until_lines({"\"got\"", "\"command\": \"lease\"", "\"lease\": \"lost\"", "\"role\": \"media\""}));
+}
+
+// The phone is unplugged and plugged in again (standin/scripts/two-sessions.yaml): the connection is told, by which the shell
+// brings the phone's screen up once and takes it away; none, and then the next
+static void unplugged_and_plugged_again() {
+    Rig r;
+    r.start_manager();
+    CHECK(r.now().connection == 0);
+    r.start_bridge("two-sessions.yaml");
+    CHECK(r.until([](const ProjectionState& s) { return s.connection == 1 && s.phase == PROJECTION_READY; }));
+    CHECK(r.until([](const ProjectionState& s) { return s.connection == 0; }));
+    CHECK(r.until([](const ProjectionState& s) { return s.connection == 2 && s.phase == PROJECTION_READY; }));
 }
 
 static void generations() {
@@ -752,6 +765,7 @@ int main(int argc, char** argv) {
         {"focus_before_ready_is_held", focus_before_ready_is_held},
         {"focus_not_answered", focus_not_answered},
         {"generations", generations},
+        {"unplugged_and_plugged_again", unplugged_and_plugged_again},
         {"killed_engine", killed_engine},
         {"killed_engine_gives_back_the_lease", killed_engine_gives_back_the_lease},
         {"media_key", media_key},

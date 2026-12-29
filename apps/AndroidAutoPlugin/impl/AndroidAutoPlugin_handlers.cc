@@ -142,7 +142,7 @@ void AndroidAutoPlugin::init(AndroidAutoPluginState& s) {
     s.bridge = std::make_unique<prj::Bridge>(path, [this] { ::theia::runtime::post_info(*this, "bridge"); });
     s.bridge->start();
     s.attach = std::make_unique<ivx::plugin::Attach>(ivx::plugin::Peer::Core,
-                                                     ivx::plugin::Identity{tipc_instance(), "android-auto", s.start, "0.2.1", ""});
+                                                     ivx::plugin::Identity{tipc_instance(), "android-auto", s.start, "0.2.2", ""});
     rt::process_timers().send_after(kRenewEvery, *this, "renew");
 }
 
@@ -210,7 +210,9 @@ void AndroidAutoPlugin::handle_info(const char* info, AndroidAutoPluginState& s)
                 s.session->connected();
                 break;
             case prj::Bridge::Item::Kind::Down:
-                if (item.link == s.link) s.session->gone();
+                if (item.link != s.link) break;
+                s.session->gone(now);
+                rt::process_timers().send_after(int(std::chrono::milliseconds(prj::kEngineBack).count()) + kAfterWait, *this, "tick");
                 break;
             case prj::Bridge::Item::Kind::Message:
                 if (item.link != s.link) break;   // an earlier connection's
