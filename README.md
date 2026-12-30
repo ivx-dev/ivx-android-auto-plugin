@@ -1,9 +1,12 @@
 # Android Auto for IVX (plugin)
 
-Android Auto shown and operated on the IVX unit, as a plugin of the public marketplace (the owner, 27 December 2026: "We're
+Android Auto shown and operated on the IVX unit, as a plugin of its own (the owner, 27 December 2026: "We're
 releasing Android Auto and telephony as plugins"; "Android Auto carries GPL-3.0 - The plugin also will be GPL"). The
 specification is [IVX-PRJ-001](https://github.com/ivx-dev/ivx-docs/blob/main/design/IVX-PRJ/IVX_Smartphone_Projection_v0.1.md);
 the work is ivx subject s-027037fe.
+
+This repository holds the source. A fleet builds the plugin itself and publishes it to its own depot, the store on its ground station
+from which its cars take plugins: [theia-depot, `docs/depot.md`](https://github.com/perotheia/theia-depot/blob/main/docs/depot.md).
 
 **Licence: GPL-3.0** (`LICENSE`), as the engine it carries. The manager and the view (`apps/`, `proto/`, `config/`, `qml/`,
 `system/`, `tests/`) are our own code under Apache-2.0 within it (GPL-3.0 allows Apache-2.0 code in its work). They link
