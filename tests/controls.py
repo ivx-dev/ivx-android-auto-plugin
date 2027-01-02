@@ -3,10 +3,11 @@
 
     python3 -I tests/controls.py            # from the repository's top; every control, a build for each
     python3 -I tests/controls.py NAME       # one
+    PART=2/3 python3 -I tests/controls.py   # the second of three parts, as GitHub runs them beside each other
 
 Each control changes one file in place, runs its case, and writes the file back as it was, whatever happened. A
 control whose change does not apply (the text is not there any more), or whose case still passes, is reported, and
-the run ends with 1. Run by hand, not in CI. Apache-2.0.
+the run ends with 1. Apache-2.0.
 """
 import os
 import pathlib
@@ -149,7 +150,8 @@ def run(name):
 
 
 def main():
-    names = sys.argv[1:] or list(CONTROLS)
+    part, parts = map(int, os.environ.get("PART", "1/1").split("/"))
+    names = sys.argv[1:] or list(CONTROLS)[part - 1::parts]
     bad = [n for n in names if n not in CONTROLS]
     if bad:
         sys.exit(f"no such control: {', '.join(bad)}")

@@ -3,10 +3,11 @@
 
     python3 -I tests/controls.py            # from bridge/; every control, a build for each
     python3 -I tests/controls.py NAME       # one
+    PART=2/3 python3 -I tests/controls.py   # the second of three parts, as GitHub runs them beside each other
 
 Each control changes one file in place, runs its case (a unit case by --test_filter, or one of bridge_test.py's by
 BRIDGE_CASE), and writes the file back as it was, whatever happened. A control whose text is not there once, which does
-not build, or whose case still passes is reported, and the run ends with 1. Run by hand, not in CI. GPL-3.0-or-later.
+not build, or whose case still passes is reported, and the run ends with 1. GPL-3.0-or-later.
 """
 import os
 import pathlib
@@ -40,7 +41,7 @@ CONTROLS = {
     "microphone_as_communication": ("src/Media.cpp", 'properties(in, "microphone", "Call", {});', 'properties(in, "microphone", "Communication", {});',
                                     E2E, "a_role_stream_by_its_lease"),
     "crop_not_in_the_header": (K, "const bool cut = crop_w_ &&", "const bool cut = false &&", E2E, "frames_cropped_to_the_margins_and_touch_inside"),
-    "touch_beside_the_crop": (S, "* (size - margin) + margin / 2.0;", "* size;", E2E, "frames_cropped_to_the_margins_and_touch_inside"),
+    "touch_beside_the_crop": (S, "static_cast<float>(in * (size - margin) / size)", "static_cast<float>(in)", E2E, "frames_cropped_to_the_margins_and_touch_inside"),
     "margins_not_declared": (S, 'R"(, "height_margin": )" +\n           std::to_string(s.height_margin)', 'R"(, "height_margin": )" +\n           std::to_string(0)',
                              UNIT, "Margins.declared_to_the_phone_when_they_fit"),
     "odd_margins_taken": (H, "width_margin % 2 == 0 && height_margin % 2 == 0 && ", "", UNIT, "Margins.declared_to_the_phone_when_they_fit"),
@@ -140,7 +141,8 @@ def run(name):
 
 
 def main():
-    names = sys.argv[1:] or list(CONTROLS)
+    part, parts = map(int, os.environ.get("PART", "1/1").split("/"))
+    names = sys.argv[1:] or list(CONTROLS)[part - 1::parts]
     held = [run(n) for n in names]
     print("controls: all hold" if all(held) else "controls: %d do not hold" % held.count(False))
     return 0 if all(held) else 1
