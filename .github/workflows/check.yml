@@ -1,0 +1,201 @@
+# The manager and the view (Apache-2.0) are checked by ivx-hmi's .github/workflows/plugin.yml, as every plugin. The bridge and the stand-in
+# engine (GPL-3.0) are Bazel modules of their own, and so is their job. Then the controls: each breaks one rule, and its case must fail.
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  IVX_WORKSPACE: ${{ github.workspace }}/work
+  IVX_BAZEL_HOME_RC: 1  # ~/.bazelrc is written below
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    uses: ivx-dev/ivx-hmi/.github/workflows/plugin.yml@cac147813332f2e9fc5d603cb24692463f94d303  # PIN_IVX_HMI: the check itself, and what the plugin is built with
+    with:
+      plugins: android_auto
+      generate: |
+        ln -s "$IVX_HMI/plugins/common/system/ivx_plugin" system/ivx_plugin  # plugins/generate fetches it
+        ln -s "$IVX_HMI/audiod/node/model" system/ivxaudio  # the audio service's node port
+        ln -s "$PWD" "$IVX_HMI/plugins/android_auto"
+        "$IVX_HMI/plugins/generate" plugins/android_auto
+        rm system/ivx_plugin system/ivxaudio
+      checks: |
+        [ -z "$(scripts/bazel query 'attr(tags, manual, kind("_test rule", //...))')" ]  # //... leaves such a test out, and nothing here says so
+      skipped: |
+        the view's faces with a phone's picture: their test is in neither repository; here it is loaded, shown, killed and unloaded as every plugin's
+  bridge:
+    name: bridge, stand-in and engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: bridge-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # as ivx-hmi's plugin.yml
+        with: {persist-credentials: false}
+      - name: GStreamer and PipeWire of Ubuntu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends g++ pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire pipewire pipewire-bin bubblewrap
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Bring back what the last run built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bridge-${{ hashFiles('bridge/MODULE.bazel.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bridge-
+      - name: The stand-in engine, its loopback too
+        working-directory: standin
+        run: |
+          mkdir -p "$RUNNER_TEMP/bazel-disk"
+          touch "$RUNNER_TEMP/began"
+          echo "common --disk_cache=$RUNNER_TEMP/bazel-disk --remote_download_outputs=all --norepository_disable_download" > ~/.bazelrc
+          # shellcheck disable=SC2046
+          ../scripts/bazel test $(../scripts/bazel query 'kind("_test rule", //...)') 2>&1 | tee -a "$RUNNER_TEMP/tests.log"  # by name: one is `manual`
+      - name: The bridge, between the stand-in engine and stubs of the manager and the view
+        if: ${{ !cancelled() }}
+        working-directory: bridge
+        run: |
+          # shellcheck disable=SC2046
+          ../scripts/bazel test --norepository_disable_download $(../scripts/bazel query --norepository_disable_download 'kind("_test rule", //...)') 2>&1 | tee -a "$RUNNER_TEMP/tests.log"
+      - name: The engine's source, our patches on it, no credential left, and its rule of what a phone is, with controls
+        id: source
+        if: ${{ !cancelled() }}
+        run: |
+          engine/prepare.sh "$RUNNER_TEMP/engine"
+          engine/tests/run.sh "$RUNNER_TEMP/engine"
+      - name: The engine itself, no credential in it, and with the bridge as long as no car gave it one
+        id: engine
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          sudo mkdir -p /dev/bus/usb  # engine_check.sh hides it, and a runner has none
+          cd "$RUNNER_TEMP/engine"
+          "$GITHUB_WORKSPACE/scripts/bazel" build -c opt //:openautocore
+          "$GITHUB_WORKSPACE/engine/check-no-credential.sh" "$PWD" bazel-bin/openautocore
+          "$GITHUB_WORKSPACE/bridge/tests/engine_check.sh" bazel-bin/openautocore "$GITHUB_WORKSPACE/bridge/bazel-bin/ivx-prj-bridge"
+      - name: What ran, and what did not
+        if: always()
+        env:
+          RESULTS: |
+            the engine's patches, no credential in its source, what a phone is|${{ steps.source.outcome }}
+            the engine built, no credential in it, with the bridge|${{ steps.engine.outcome }}
+        run: |
+          {
+            printf '| What | Result |\n|---|---|\n'
+            sed -nE 's/^\/\/:([^ ]+) +(\(cached\) )?(PASSED|FAILED|TIMEOUT|FLAKY|NO STATUS|FAILED TO BUILD)\b.*/| `\1` | \3 |/p' "$RUNNER_TEMP/tests.log"
+            echo "$RESULTS" | sed -n 's/^\(..*\)|\(.*\)$/| \1 | \2 |/p'
+            printf '\nNot run here:\n\n- a phone: nobody gives a head unit credential to this check, and there is none in the repository\n- the builds for a car (`yocto/`, `CMakeLists.txt`): an image'\''s\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Of what was built, what this run used
+        if: ${{ success() && github.event_name != 'pull_request' }}
+        run: |
+          find "$RUNNER_TEMP/bazel-disk" -type f ! -newer "$RUNNER_TEMP/began" -delete
+          du -sh "$RUNNER_TEMP/bazel-disk"
+      - name: Keep it
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bridge-${{ hashFiles('bridge/MODULE.bazel.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+  controls:
+    name: the manager's controls
+    needs: check  # for what it built: a failure there hides nothing here
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    concurrency:
+      group: controls-${{ github.ref }}-${{ matrix.part }}
+      cancel-in-progress: true
+    env:
+      PART: ${{ matrix.part }}
+      IVX_HMI: ${{ github.workspace }}/ivx-hmi
+    defaults:
+      run:
+        shell: bash
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {path: plugin, persist-credentials: false}
+      - name: What the tests need of Ubuntu, TIPC, and the ivx-hmi of the check above
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends protobuf-compiler g++ python3-yaml
+          sudo modprobe tipc
+          git clone -q --filter=blob:none https://github.com/ivx-dev/ivx-hmi.git "$IVX_HMI"
+          git -C "$IVX_HMI" checkout -q "$(sed -n 's|.*/plugin.yml@\([0-9a-f]*\) .*|\1|p' .github/workflows/check.yml)"
+      - name: Bring back what the check built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bazel-
+      - name: The tests as they are, and the controls
+        run: |
+          echo "common --disk_cache=$RUNNER_TEMP/bazel-disk --remote_download_outputs=all" > ~/.bazelrc
+          echo "common --override_module=ivx_hmi=$IVX_HMI --override_module=screen=$IVX_HMI/plugins/screen" >> .bazelrc
+          scripts/bazel mod deps --lockfile_mode=update > /dev/null
+          scripts/bazel test //tests/service/... //tests/session/...
+          python3 -I tests/controls.py 2>&1 | tee "$RUNNER_TEMP/controls.log"
+      - name: Which hold
+        if: always()
+        run: |
+          {
+            echo "Controls, part $PART: a rule is broken, and its case must fail."
+            printf '\n| Broken | Result |\n|---|---|\n'
+            sed -nE 's/^([a-z_]+): (.*)$/| `\1` | \2 |/p' "$RUNNER_TEMP/controls.log"
+          } >> "$GITHUB_STEP_SUMMARY"
+  bridge-controls:
+    name: the bridge's controls
+    needs: bridge  # for what it built: a failure there hides nothing here
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    concurrency:
+      group: bridge-controls-${{ github.ref }}-${{ matrix.part }}
+      cancel-in-progress: true
+    env:
+      PART: ${{ matrix.part }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - name: GStreamer and PipeWire of Ubuntu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends g++ pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire pipewire pipewire-bin
+      - name: Bring back what the bridge's job built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bridge-
+      - name: The tests as they are, and the controls
+        run: |
+          echo "common --disk_cache=$RUNNER_TEMP/bazel-disk --remote_download_outputs=all" > ~/.bazelrc
+          ../scripts/bazel test --norepository_disable_download //:all
+          python3 -I tests/controls.py 2>&1 | tee "$RUNNER_TEMP/controls.log"
+      - name: Which hold
+        if: always()
+        run: |
+          {
+            echo "Controls, part $PART: a rule is broken, and its case must fail."
+            printf '\n| Broken | Result |\n|---|---|\n'
+            sed -nE 's/^([a-z_]+): (.*)$/| `\1` | \2 |/p' "$RUNNER_TEMP/controls.log"
+          } >> "$GITHUB_STEP_SUMMARY"

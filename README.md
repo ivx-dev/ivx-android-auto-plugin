@@ -40,6 +40,12 @@ opens the page from the card alone, which then stands on Home all the time.
 Settings, Plugins, Car, Android Auto says how it is: no phone, no key, that the phone asks to be allowed, or that it refused; and has
 Connect where the phone is plugged in and was not taken.
 
+## The check on GitHub
+
+Every push and pull request runs all tests of the manager and the view, the bridge and the stand-in engine, with their controls, against one commit of ivx-hmi; also
+`plugin.yaml`, whether the generated files are as made, and that the engine's patches apply and leave no credential ([the check](.github/workflows/check.yml); each run's summary names
+what did not run).
+
 ## The manager
 
 From the repository's top, with the pinned Bazel (`scripts/bazel`, 9.1.0). `CACHE` is the Bazel output root to use (the
@@ -47,10 +53,10 @@ same one every time keeps what was fetched):
 
     CACHE=/path/to/your/bazel/output_root
     scripts/bazel --output_user_root="$CACHE" build --jobs=4 //...       # the manager, the view, android-auto.tar
-    scripts/bazel --output_user_root="$CACHE" test --jobs=4 //tests/...  # session_test and manager_test
+    scripts/bazel --output_user_root="$CACHE" test --jobs=4 //tests/...  # session_test, manager_test, and android_auto_test
     scripts/bazel --output_user_root="$CACHE" test --jobs=4 //tests/service:manager_test --test_env=PRJ_CASE=faces_and_steps
     BAZEL="scripts/bazel --output_user_root=$CACHE" BAZEL_FLAGS=--jobs=4 python3 -I tests/controls.py
-        # by hand: each control breaks one rule, its case must fail: "controls: all hold"
+        # each control breaks one rule, its case must fail: "controls: all hold"
     scripts/bazel --output_user_root="$CACHE" shutdown
 
 The bridge, the engine and the stand-in are Bazel modules of their own; their commands are in their READMEs
@@ -61,7 +67,8 @@ and the manager, and asks the manager over TIPC in a network namespace of its ow
 Nina would. The stand-in (`tests/audio/audio_standin.cc`) is ivx-hmi's own node port of the audio service
 (`@ivx_hmi//audiod/node`, the address and messages of ivx-audiod) with a host that answers as the case tells it on
 stdin: grant, grant ducked, deny, leave pending, refuse; and later duck, pause, restore or revoke a lease.
-The view is tested in ivx-hmi's view host, where IVI Core loads it, against the same stub and a stand-in of the frame
+`android_auto_test` is the check of ivx-hmi's rig that every plugin has: IVI Core loads the view, and the manager is killed, hangs and comes back.
+The view's faces are tested in ivx-hmi's view host, where IVI Core loads it, against the same stub and a stand-in of the frame
 socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 
 | rule | case | IVX-PRJ-001 |
