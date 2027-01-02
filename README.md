@@ -103,6 +103,10 @@ socket; its scripts there are `tests/bridge/scripts/view-*.yaml`.
 | 0015 | room for the phone's largest transfer: the USB read has 64 KiB, not 16384, so a full frame (16384 and its header) no longer overflows it and ends the session, as the phone's first media audio did on the bench | done: applies after 0014 (`engine/apply.sh`), compiles; not yet run on a phone |
 | 0016 | a touch in the picture's own pixels: the bridge offers the phone a touchscreen of the picture's size (the video less its margins, 1280x400 for 1280x720 with 0x320) and sends 0..1 of that picture, so the engine takes no margin off (0.1.3 offered the whole video and the phone took a tap only sometimes; the bench, 27 December 2026) |
 | 0017 | the transport's reader sleeps until something is written (`patches/transport/0005`), in the engine and the bridge: each woke about 920 times a second at rest to look | done: the bridge and the stand-in at rest 928 and 925 wakes a second before, 27 and 14 after; `bridge/tests` and the stand-in's loopback test; the engine not yet built with it |
+| 0018 | one message at a time, whichever thread sends it (`patches/transport/0006`): of two sent at once one was lost or spoiled | done: the stand-in's loopback test, 192 runs: 16 lost one before, none after |
+
+**The engine and the bridge ship together**, in one package of one build: both link the transport with the same patches. Since 0017 a
+side waits to be told that something was written, and hears a side built without it up to 250 ms late.
 
 ## The wireless start: the phone plugin's part
 

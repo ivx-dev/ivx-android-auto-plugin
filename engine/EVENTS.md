@@ -2,7 +2,7 @@
 
 The engine (OpenAutoCore at engine/PIN, with engine/patches) and its frontend, the plugin's system half, talk over
 OpenAutoTransport v0.0.28: a Cap'n Proto `Envelope{version, msgType, timestampUsec, data}` in shared memory. The engine is
-side A, the frontend side B. engine/patches/transport changes the transport in five ways:
+side A, the frontend side B. engine/patches/transport changes the transport in six ways:
 
 - 0001 adds message types 11 to 14 and sets `protocolVersion` to 2. A side still at version 1 does not know these types.
 - 0002 takes the shared memory's name from `IVX_AA_TRANSPORT_NAME` when it is set, else `openauto_core` as before.
@@ -10,6 +10,7 @@ side A, the frontend side B. engine/patches/transport changes the transport in f
 - 0004 makes the shared memory its user's alone (0600).
 - 0005 lets a side sleep until the other has written (a futex in the ring's header), where each looked every 1 ms. Both sides
   are to have it: a message of a side without it is taken up to 250 ms late.
+- 0006 lets one thread of a side send at a time; of two messages sent at once one was lost or spoiled.
 
 This page lists only what the IVX patches add or change. Upstream's own types keep their upstream meaning: VIDEO, the
 audio streams, TOUCH, SENSOR, CONFIGURATION and CONTROL with its `device_list`. Every JSON body is UTF-8 JSON with no

@@ -1,0 +1,32 @@
+IVX patch 0006 of OpenAutoTransport v0.0.28 (GPL-3.0, as the module): a lock in Transport::send. It built every message in one buffer and
+wrote it to a ring for a single writer, with nothing between the threads that call it (a heartbeat's and the main one's, the engine's
+several): of two messages sent at once one was lost or spoiled. The stand-in's loopback test, 192 runs, eight at a time, lost the
+configuration in 16 of them, and in none with the lock.
+Applied by Bazel (git_override patches, -p1) after 0001 to 0005, through engine patch 0018.
+
+diff --git a/transport.cpp b/transport.cpp
+index c4d5ae9..ca5271d 100644
+--- a/transport.cpp
++++ b/transport.cpp
+@@ -223,6 +223,9 @@ void Transport::send(buzz::wire::MsgType msgType,
+     return;
+   }
+ 
++  // IVX (transport patch 0006): one message at a time: the slot's buffer is one, and the ring is for a single writer.
++  std::lock_guard<std::mutex> lk(sendMutex_);
++
+   // Build Envelope
+   capnp::MallocMessageBuilder mb;
+   auto env = mb.initRoot<::Envelope>();
+diff --git a/transport.hpp b/transport.hpp
+index 00d5261..cca9d7d 100644
+--- a/transport.hpp
++++ b/transport.hpp
+@@ -83,6 +83,7 @@ private:
+   static constexpr std::size_t kSlotSize  = 1024*1024; // 1MB
+   static constexpr std::size_t kSlotCount = 16;    // 16 slots
+ 
++  std::mutex sendMutex_;   // IVX: send() is called from several threads
+   std::unique_ptr<uint8_t[]> slotBuf_;
+   std::unique_ptr<duplex_shm_transport::ShmFixedSlotDuplexTransport> shm_;
+ 

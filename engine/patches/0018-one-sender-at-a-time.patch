@@ -1,0 +1,13 @@
+IVX engine patch 0018: names the transport's patch 0006 (engine/patches/transport): one message at a time, whichever thread sends it.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -61,6 +61,7 @@
+         "//third_party:transport_patches/0003-key-type.patch",
+         "//third_party:transport_patches/0004-memory-of-its-user.patch",
+         "//third_party:transport_patches/0005-sleep-until-written.patch",
++        "//third_party:transport_patches/0006-one-sender-at-a-time.patch",
+     ],
+     patch_strip = 1,
+ )

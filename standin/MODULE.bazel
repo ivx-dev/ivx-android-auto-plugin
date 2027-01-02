@@ -25,6 +25,7 @@ git_override(
         "//third_party:transport_patches/0003-key-type.patch",
         "//third_party:transport_patches/0004-memory-of-its-user.patch",
         "//third_party:transport_patches/0005-sleep-until-written.patch",
+        "//third_party:transport_patches/0006-one-sender-at-a-time.patch",
     ],
     patch_strip = 1,
 )
