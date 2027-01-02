@@ -45,7 +45,7 @@ sleep 0.5
 IVX_AA_STATE_DIR="$d/state" bwrap --die-with-parent --dev-bind / / --tmpfs /dev/bus/usb --tmpfs /sys/bus/usb --chdir "$d/state" "$engine" > "$d/engine.log" 2>&1 &
 e=$!
 sleep 4
-kill -9 $e
+kill -9 $e || { echo "the engine had ended:"; tail -n 5 "$d/engine.log"; echo "engine_check: FAIL"; exit 1; }
 mcode=0; wait $m || mcode=$?
 bcode=0; wait $b || bcode=$?
 echo "manager heard: $(cat "$d/manager.log")"
