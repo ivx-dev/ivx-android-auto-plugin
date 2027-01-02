@@ -1,0 +1,14 @@
+IVX engine patch 0017: names the transport's patch 0005 (engine/patches/transport): the engine sleeps until its frontend has written,
+where it looked a thousand times a second.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -60,6 +60,7 @@
+         "//third_party:transport_patches/0002-shm-name-from-env.patch",
+         "//third_party:transport_patches/0003-key-type.patch",
+         "//third_party:transport_patches/0004-memory-of-its-user.patch",
++        "//third_party:transport_patches/0005-sleep-until-written.patch",
+     ],
+     patch_strip = 1,
+ )

@@ -24,6 +24,7 @@ git_override(
         "//third_party:transport_patches/0002-shm-name-from-env.patch",
         "//third_party:transport_patches/0003-key-type.patch",
         "//third_party:transport_patches/0004-memory-of-its-user.patch",
+        "//third_party:transport_patches/0005-sleep-until-written.patch",
     ],
     patch_strip = 1,
 )
