@@ -37,7 +37,7 @@ sys.exit(0 if heard[:3] == ["hello", "no_credential", "closed"] else 1)
 PY
 export IVX_AA_TRANSPORT_NAME=$name
 unset IVX_AA_CERT_FILE IVX_AA_KEY_FILE
-timeout 30 "$bridge" --control "$d/c.sock" --frames "$d/f.sock" --audio-sink fakesink --audio-source audiotestsrc 2> "$d/bridge.log" &
+timeout 30 "$bridge" --control "$d/c.sock" --frames "$d/f.sock" --frames-group "$(id -gn)" --view-user "$(id -un)" --audio-sink fakesink --audio-source audiotestsrc 2> "$d/bridge.log" &
 b=$!
 timeout 25 python3 -I "$d/manager.py" "$d/c.sock" > "$d/manager.log" &
 m=$!
