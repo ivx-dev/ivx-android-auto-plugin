@@ -1,0 +1,4 @@
+load("@ivx_hmi//tests/node-plugin:plugins.bzl", "node_plugin")
+
+# The view where IVI Core loads it: android_auto_test, the check of ivx-hmi's rig that every plugin has (its tests/node-plugin/README.md).
+node_plugin("android_auto", "AndroidAuto")
